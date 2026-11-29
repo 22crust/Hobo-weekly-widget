@@ -1,6 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { addDays, format, isToday, parseISO } from "date-fns";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import {
+  formatEventTimeRange,
+  getSavedTimeFormat,
+  subscribeTimeFormat,
+  TimeFormat,
+} from "../../../shared/timeFormat";
 import { GoogleEvent, LocalTask } from "../types/planner";
 import { MobileTaskItem } from "./MobileTaskItem";
 
@@ -17,21 +23,6 @@ interface MobileWeekBoardProps {
   onEditTaskTitle: (syncId: string, title: string) => void;
   onDeleteTask: (syncId: string) => void;
   onSelectDayForEvents?: (dateStr: string) => void;
-}
-
-function formatEventTimeShort(ev: GoogleEvent): string {
-  if (ev.is_all_day) return "All Day";
-  if (ev.local_start_hhmm && ev.local_end_hhmm) {
-    return `${ev.local_start_hhmm} – ${ev.local_end_hhmm}`;
-  }
-  try {
-    return `${format(parseISO(ev.start_time), "HH:mm")} – ${format(
-      parseISO(ev.end_time),
-      "HH:mm"
-    )}`;
-  } catch {
-    return "";
-  }
 }
 
 export const MobileWeekBoard: React.FC<MobileWeekBoardProps> = ({
@@ -53,6 +44,13 @@ export const MobileWeekBoard: React.FC<MobileWeekBoardProps> = ({
     format(addDays(startObj, i), "yyyy-MM-dd")
   );
   const [draftsByDay, setDraftsByDay] = useState<Record<string, string>>({});
+  const [timeFormat, setTimeFormat] = useState<TimeFormat>(() =>
+    getSavedTimeFormat()
+  );
+
+  useEffect(() => {
+    return subscribeTimeFormat(setTimeFormat);
+  }, []);
 
   return (
     <section className="px-3.5 pt-2.5 pb-3 border-b border-hobo-lineDark">
@@ -151,7 +149,7 @@ export const MobileWeekBoard: React.FC<MobileWeekBoardProps> = ({
                         className="w-full px-0 py-0 bg-transparent border-0 text-left flex items-baseline gap-1.5 hobo-content-compact text-hobo-red select-none"
                       >
                         <span className="shrink-0 font-normal hobo-content-sub tracking-tight opacity-90">
-                          {formatEventTimeShort(ev)}
+                          {formatEventTimeRange(ev, timeFormat)}
                         </span>
                         <span className="truncate font-light">{ev.title}</span>
                       </button>
