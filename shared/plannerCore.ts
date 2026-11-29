@@ -278,3 +278,12 @@ export function getGithubStatusDotClass(status: string): string {
       return "bg-hobo-muted/60";
   }
 }
+
+export function extractRemoteTasks<TTask>(
+  payload: { tasks?: TTask[]; local_tasks?: TTask[] } | null | undefined
+): TTask[] {
+  if (!payload) return [];
+  if (Array.isArray(payload.tasks)) return payload.tasks;
+  if (Array.isArray(payload.local_tasks)) return payload.local_tasks;
+  return [];
+}

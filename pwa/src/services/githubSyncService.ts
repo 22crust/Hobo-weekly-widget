@@ -1,4 +1,23 @@
 import { getSyncedPreferencesForBackup, applyRemotePreferences } from "../../../shared/timeFormat";
+import { extractRemoteTasks } from "../../../shared/plannerCore";
+import {
+  deriveCalendarCachePath,
+  flushPendingTextDrafts,
+  getActiveProfileId,
+  getProfiles,
+  PlannerProfile,
+  PROFILES_MANIFEST_PATH,
+  ProfilesManifest,
+  reconcileRemoteProfilesManifest,
+  setActiveProfileId,
+} from "../../../shared/profiles";
+import { initContentFontSizeOnBoot } from "../../../shared/contentFontSize";
+import {
+  deleteProfileIndexedDb,
+  notifyDatabaseUpdated,
+  resetIndexedDbConnection,
+} from "../db/indexedDb";
+import { applyAccentColor } from "../utils/accentColor";
 import {
   getAllBucketDefinitionsForBackup,
   getAllBucketLayouts,
@@ -12,6 +31,7 @@ import {
   purgeExpiredSoftDeletedRecords,
   replaceAllLocalDataWithRemote,
   replaceCachedCalendarEvents,
+  saveAppSettings,
   setMetaValue,
   upsertRemoteBackupIntoLocal,
 } from "../db/plannerRepo";
@@ -101,9 +121,7 @@ function normalizedFilePath(settings: AppSettings): string {
 }
 
 function calendarCachePath(settings: AppSettings): string {
-  const p = normalizedFilePath(settings);
-  const idx = p.lastIndexOf("/");
-  return idx >= 0 ? `${p.slice(0, idx)}/calendar-cache.json` : "calendar-cache.json";
+  return deriveCalendarCachePath(normalizedFilePath(settings));
 }
 
 function contentsUrl(settings: AppSettings, path: string): string {
@@ -120,14 +138,7 @@ function isGithubActive(settings: AppSettings): boolean {
   );
 }
 
-export function extractRemoteTasks(
-  payload: PlannerBackupPayload | null | undefined
-): LocalTask[] {
-  if (!payload) return [];
-  if (Array.isArray(payload.tasks)) return payload.tasks;
-  if (Array.isArray(payload.local_tasks)) return payload.local_tasks;
-  return [];
-}
+export { extractRemoteTasks };
 
 function parseBackupPayloadForgiving(rawJson: string): PlannerBackupPayload {
   const trimmed = rawJson.trim();
@@ -688,13 +699,16 @@ export async function pushLocalDataToGithubNow(
 }
 
 export function queueDebouncedGithubPush(): void {
+  const expectedProfileId = getActiveProfileId();
   void setMetaValue("pending_push", true);
   if (debounceTimer !== null) {
     window.clearTimeout(debounceTimer);
   }
   debounceTimer = window.setTimeout(async () => {
     debounceTimer = null;
+    if (getActiveProfileId() !== expectedProfileId) return;
     const settings = await getAppSettings();
+    if (getActiveProfileId() !== expectedProfileId) return;
     if (!isGithubActive(settings)) return;
     if (!navigator.onLine) return;
     try {
@@ -710,7 +724,9 @@ export async function pullAndMergeFromGithub(
 ): Promise<void> {
   if (inFlightGithubPull) return inFlightGithubPull;
 
+  let shouldRepullAfterSwitch = false;
   inFlightGithubPull = (async () => {
+    const expectedProfileId = getActiveProfileId();
     let purged = 0;
     if (runStartupPurge) {
       try {
@@ -719,10 +735,24 @@ export async function pullAndMergeFromGithub(
         // Ignore purge error
       }
     }
+    if (getActiveProfileId() !== expectedProfileId) {
+      shouldRepullAfterSwitch = true;
+      return;
+    }
 
     const settings = await getAppSettings();
+    if (getActiveProfileId() !== expectedProfileId) {
+      shouldRepullAfterSwitch = true;
+      return;
+    }
     if (!isGithubActive(settings)) {
       emitStatus("disabled", null);
+      return;
+    }
+
+    await pullProfilesManifestFromGithub(settings);
+    if (getActiveProfileId() !== expectedProfileId) {
+      shouldRepullAfterSwitch = true;
       return;
     }
 
@@ -792,6 +822,9 @@ export async function pullAndMergeFromGithub(
     }
   })().finally(() => {
     inFlightGithubPull = null;
+    if (shouldRepullAfterSwitch) {
+      void pullAndMergeFromGithub(false);
+    }
   });
 
   return inFlightGithubPull;
@@ -906,4 +939,100 @@ export async function resolveInitialGithubMigration(
   const totalMerged = await pushLocalDataToGithubNow(false);
   await pullCalendarCache(await getAppSettings());
   return `Merged and backed up ${totalMerged} task${totalMerged === 1 ? "" : "s"} with GitHub.`;
+}
+
+async function fetchGithubJsonAtPath(
+  settings: AppSettings,
+  path: string
+): Promise<{ text: string | null; sha: string | null }> {
+  const resp = await fetch(contentsUrl(settings, path), {
+    headers: await githubHeaders(settings),
+  });
+  if (resp.status === 404) return { text: null, sha: null };
+  if (!resp.ok) {
+    throw new Error(`GitHub GET ${path} failed with HTTP ${resp.status}`);
+  }
+  const body = (await resp.json()) as { content?: string; sha?: string };
+  if (!body.content) return { text: null, sha: body.sha ?? null };
+  return { text: decodeUtf8Base64(body.content), sha: body.sha ?? null };
+}
+
+export async function pullProfilesManifestFromGithub(
+  settingsOverride?: AppSettings
+): Promise<PlannerProfile[]> {
+  try {
+    const settings = settingsOverride ?? (await getAppSettings());
+    if (!isGithubActive(settings)) return getProfiles();
+    const { text } = await fetchGithubJsonAtPath(settings, PROFILES_MANIFEST_PATH);
+    if (!text) return getProfiles();
+    const parsed = JSON.parse(text) as ProfilesManifest;
+    const { profiles, removedIds, activeWasRemoved, nextActiveId } =
+      reconcileRemoteProfilesManifest(parsed);
+
+    for (const removedId of removedIds) {
+      await deleteProfileIndexedDb(removedId);
+    }
+
+    if (activeWasRemoved) {
+      await switchMobileProfile(nextActiveId, true);
+    }
+
+    return profiles;
+  } catch (err) {
+    console.warn("[pwa githubSync] pullProfilesManifestFromGithub warning:", err);
+    return getProfiles();
+  }
+}
+
+export async function switchMobileProfile(
+  profileId: string,
+  skipInFlightWait = false
+): Promise<void> {
+  await flushPendingTextDrafts();
+  if (!skipInFlightWait && inFlightGithubPull) {
+    try {
+      await inFlightGithubPull;
+    } catch {
+      // Ignore
+    }
+  }
+  if (debounceTimer !== null) {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  const prevSettings = await getAppSettings();
+  try {
+    await pushLocalDataToGithubNow(false);
+  } catch {
+    // Best-effort flush
+  }
+
+  lastGithubCheckAt = 0;
+  setActiveProfileId(profileId);
+  await resetIndexedDbConnection();
+  initContentFontSizeOnBoot();
+
+  let nextSettings = await getAppSettings();
+  const targetProfile = getProfiles().find((p) => p.id === profileId);
+
+  // Auto-seed GitHub credentials for newly discovered profiles created on PC
+  if (!isGithubActive(nextSettings) && isGithubActive(prevSettings)) {
+    nextSettings = await saveAppSettings({
+      storage_mode: "github",
+      github_owner: prevSettings.github_owner,
+      github_repo: prevSettings.github_repo,
+      github_token: prevSettings.github_token,
+      github_file_path: targetProfile?.dataFile || "planner-data.json",
+    });
+  }
+
+  applyAccentColor(nextSettings.accent_color);
+  if (!isGithubActive(nextSettings)) {
+    emitStatus("disabled", null, null);
+  }
+  notifyDatabaseUpdated("github_sync:profile_switch");
+
+  if (isGithubActive(nextSettings)) {
+    void pullAndMergeFromGithub(false);
+  }
 }

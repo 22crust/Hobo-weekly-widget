@@ -165,7 +165,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
         data-task-id={task.id}
         data-task-completed={task.is_completed ? "1" : "0"}
         onMouseDown={handleMouseDown}
-        className={`group relative flex items-start gap-1.5 py-[1px] text-[12px] leading-[16px] text-hobo-ink select-none ${
+        className={`group relative flex items-start gap-1.5 py-[1px] hobo-content-text text-hobo-ink select-none ${
           dragOffset ? "opacity-30" : ""
         }`}
       >
@@ -173,7 +173,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
         <button
           type="button"
           onClick={() => onToggleComplete(task.id, !task.is_completed)}
-          className={`mt-[2px] w-3 h-3 shrink-0 border flex items-center justify-center transition-colors ${
+          className={`hobo-content-checkbox w-3 h-3 shrink-0 border flex items-center justify-center transition-colors ${
             task.is_completed
               ? "border-hobo-muted bg-hobo-muted/20 text-hobo-muted"
               : "border-hobo-lineDark hover:border-hobo-red bg-transparent"
@@ -197,7 +197,7 @@ export const TaskItem: React.FC<TaskItemProps> = ({
                 setIsEditing(false);
               }
             }}
-            className="flex-1 min-w-0 bg-hobo-paperSolid/90 text-hobo-ink text-[12px] leading-[16px] px-1 py-0 border-b border-hobo-red outline-none font-light"
+            className="flex-1 min-w-0 bg-hobo-paperSolid/90 text-hobo-ink hobo-content-text px-1 py-0 border-b border-hobo-red outline-none font-light"
           />
         ) : (
           <div

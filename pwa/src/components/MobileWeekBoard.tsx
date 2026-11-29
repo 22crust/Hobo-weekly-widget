@@ -148,9 +148,9 @@ export const MobileWeekBoard: React.FC<MobileWeekBoardProps> = ({
                         key={ev.instance_key}
                         type="button"
                         onClick={() => onSelectDayForEvents?.(dateStr)}
-                        className="w-full px-0 py-0 bg-transparent border-0 text-left flex items-baseline gap-1.5 text-[11px] leading-[16px] text-hobo-red select-none"
+                        className="w-full px-0 py-0 bg-transparent border-0 text-left flex items-baseline gap-1.5 hobo-content-compact text-hobo-red select-none"
                       >
-                        <span className="shrink-0 font-normal text-[10px] tracking-tight opacity-90">
+                        <span className="shrink-0 font-normal hobo-content-sub tracking-tight opacity-90">
                           {formatEventTimeShort(ev)}
                         </span>
                         <span className="truncate font-light">{ev.title}</span>
@@ -188,7 +188,7 @@ export const MobileWeekBoard: React.FC<MobileWeekBoardProps> = ({
                         [dateStr]: e.target.value,
                       }))
                     }
-                    className="w-full text-[12px] bg-transparent text-hobo-ink outline-none py-0.5"
+                    className="w-full hobo-content-text bg-transparent text-hobo-ink outline-none py-0.5"
                   />
                 </form>
               </div>

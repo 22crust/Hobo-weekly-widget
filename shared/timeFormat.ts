@@ -4,6 +4,7 @@ import {
   getSavedCalendarTools,
   getSavedCalendarToolsUpdatedAt,
 } from "./calendarTools";
+import { getProfileStorageKey, PROFILES_CHANGED_EVENT } from "./profiles";
 
 export type TimeFormat = "24h" | "12h";
 
@@ -24,7 +25,9 @@ export function normalizeTimeFormat(val: unknown): TimeFormat {
 
 export function getSavedTimeFormat(): TimeFormat {
   try {
-    return normalizeTimeFormat(localStorage.getItem(TIME_FORMAT_KEY));
+    return normalizeTimeFormat(
+      localStorage.getItem(getProfileStorageKey(TIME_FORMAT_KEY))
+    );
   } catch {
     return "24h";
   }
@@ -33,7 +36,7 @@ export function getSavedTimeFormat(): TimeFormat {
 export function getSavedTimeFormatUpdatedAt(): string {
   try {
     return (
-      localStorage.getItem(TIME_FORMAT_UPDATED_AT_KEY) ||
+      localStorage.getItem(getProfileStorageKey(TIME_FORMAT_UPDATED_AT_KEY)) ||
       "1970-01-01T00:00:00.000Z"
     );
   } catch {
@@ -47,8 +50,11 @@ export function saveTimeFormat(
 ): void {
   const normalized = normalizeTimeFormat(nextFormat);
   try {
-    localStorage.setItem(TIME_FORMAT_KEY, normalized);
-    localStorage.setItem(TIME_FORMAT_UPDATED_AT_KEY, updatedAt);
+    localStorage.setItem(getProfileStorageKey(TIME_FORMAT_KEY), normalized);
+    localStorage.setItem(
+      getProfileStorageKey(TIME_FORMAT_UPDATED_AT_KEY),
+      updatedAt
+    );
   } catch {
     // Ignore storage errors
   }
@@ -101,15 +107,20 @@ export function subscribeTimeFormat(
     callback(normalizeTimeFormat(custom.detail ?? getSavedTimeFormat()));
   };
   const onStorage = (e: StorageEvent) => {
-    if (e.key === TIME_FORMAT_KEY) {
+    if (e.key?.startsWith(TIME_FORMAT_KEY)) {
       callback(getSavedTimeFormat());
     }
   };
+  const onProfileChange = () => {
+    callback(getSavedTimeFormat());
+  };
   window.addEventListener(TIME_FORMAT_EVENT, onEvent);
   window.addEventListener("storage", onStorage);
+  window.addEventListener(PROFILES_CHANGED_EVENT, onProfileChange);
   return () => {
     window.removeEventListener(TIME_FORMAT_EVENT, onEvent);
     window.removeEventListener("storage", onStorage);
+    window.removeEventListener(PROFILES_CHANGED_EVENT, onProfileChange);
   };
 }
 

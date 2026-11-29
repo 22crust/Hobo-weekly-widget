@@ -25,6 +25,15 @@ interface RustFetchedCalendarFeed {
 
 let latestFeedResults: Record<string, CalendarFeedSyncResult> = {};
 let inFlightCalendarSync: Promise<SyncStatus> | null = null;
+
+export async function waitForInFlightCalendarSync(): Promise<void> {
+  if (!inFlightCalendarSync) return;
+  try {
+    await inFlightCalendarSync;
+  } catch {
+    // Ignore errors from superseded sync
+  }
+}
 const feedResultsListeners = new Set<
   (results: Record<string, CalendarFeedSyncResult>) => void
 >();

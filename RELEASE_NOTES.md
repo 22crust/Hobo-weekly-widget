@@ -1,5 +1,4 @@
 Updates
-- Added ability to display as a normal window instead of pinned to desktop (set in the ^ task tray icon)
-- Task sorting within lists
-- automatically hyperlink in any free-text box. You can also format links using [text](link).
-- Right click any day on the calendar to jump to that day in the weekly view.
+- create additional profiles (with separate calendars and tasks) in "manage profiles" in the settings menu. you don't need to reconfigure the github backup.
+- you can increase font size now
+- changed mobile icon. if mobile updates aren't applying, just go ahead and re-add it to your homescreen from the same link.

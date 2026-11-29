@@ -42,19 +42,19 @@ export const GoogleEventCard: React.FC<GoogleEventCardProps> = ({
     <div
       className={`group relative flex items-start justify-between gap-1.5 bg-transparent text-hobo-red select-none ${
         compact
-          ? "px-0 py-0 text-[11px] leading-[16px]"
-          : "px-0 py-1 text-xs"
+          ? "px-0 py-0 hobo-content-compact"
+          : "px-0 py-1 hobo-content-text"
       }`}
     >
       <div className="min-w-0 flex-1 flex items-baseline gap-1.5 overflow-hidden group-hover:overflow-visible">
-        <span className="shrink-0 font-normal text-[10px] tracking-tight opacity-90">
+        <span className="shrink-0 font-normal hobo-content-sub tracking-tight opacity-90">
           {timeLabel}
         </span>
         <span className="truncate group-hover:whitespace-normal group-hover:break-words font-light">
           {event.title}
         </span>
         {showLocation && event.location && (
-          <span className="inline-flex items-center gap-0.5 text-[10px] opacity-75 shrink-0">
+          <span className="inline-flex items-center gap-0.5 hobo-content-sub opacity-75 shrink-0">
             <MapPin className="w-2.5 h-2.5 stroke-[1.5]" />
             <span className="truncate max-w-[120px]">{event.location}</span>
           </span>

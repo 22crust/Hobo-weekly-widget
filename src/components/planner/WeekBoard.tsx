@@ -104,6 +104,7 @@ interface WeekBoardProps {
   onUpdateWeekImage: (id: string, updates: UpdateWeekImageInput) => void;
   onDeleteWeekImage: (id: string) => void;
   onOpenWeatherLocation?: () => void;
+  onLeftSplitPctChange?: (pct: number) => void;
   calendarHoverRef?: React.RefObject<{ xPct: number; yPct: number } | null>;
   notesHoverRef?: React.RefObject<{
     pageId: string;
@@ -206,6 +207,7 @@ export const WeekBoard: React.FC<WeekBoardProps> = ({
   onUpdateWeekImage,
   onDeleteWeekImage,
   onOpenWeatherLocation,
+  onLeftSplitPctChange,
   calendarHoverRef,
   notesHoverRef,
 }) => {
@@ -532,6 +534,10 @@ export const WeekBoard: React.FC<WeekBoardProps> = ({
     e.stopPropagation();
     setLeftSplitPct(50);
   };
+
+  useEffect(() => {
+    onLeftSplitPctChange?.(leftSplitPct);
+  }, [leftSplitPct, onLeftSplitPctChange]);
 
   useEffect(() => {
     const el = spreadContainerRef.current;
@@ -1169,7 +1175,7 @@ export const WeekBoard: React.FC<WeekBoardProps> = ({
                               }
                             }}
                             placeholder=""
-                            className="w-full bg-transparent text-[12px] leading-[16px] text-hobo-ink outline-none border-0 p-0 font-light"
+                            className="w-full bg-transparent hobo-content-text text-hobo-ink outline-none border-0 p-0 font-light"
                           />
                         </div>
                       </div>

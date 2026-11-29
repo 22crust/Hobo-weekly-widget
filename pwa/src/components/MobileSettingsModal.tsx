@@ -28,6 +28,11 @@ import {
   TimeFormat,
 } from "../../../shared/timeFormat";
 import {
+  ContentFontSize,
+  getSavedContentFontSize,
+  saveContentFontSize,
+} from "../../../shared/contentFontSize";
+import {
   ACCENT_PRESETS,
   DEFAULT_ACCENT_COLOR,
   applyAccentColor,
@@ -57,6 +62,9 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
   const [timeFormat, setTimeFormat] = useState<TimeFormat>(() =>
     getSavedTimeFormat()
   );
+  const [contentFontSize, setContentFontSize] = useState<ContentFontSize>(() =>
+    getSavedContentFontSize()
+  );
 
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
@@ -82,6 +90,7 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
       setGithubFilePath(initialSettings.github_file_path || "planner-data.json");
       setAccentColor(normalizeHexColor(initialSettings.accent_color));
       setTimeFormat(getSavedTimeFormat());
+      setContentFontSize(getSavedContentFontSize());
       setTestResult(null);
       setIsCustomPickerOpen(false);
       setErrorMsg(null);
@@ -192,7 +201,7 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
       <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-hobo-paperSolid border border-hobo-lineDark p-4 space-y-4 text-xs">
         <div className="flex items-center justify-between pb-2 border-b border-hobo-lineDark">
           <h2 className="text-sm font-medium uppercase tracking-[0.12em] text-hobo-ink">
-            Settings
+            Settings &amp; Sync
           </h2>
           <button
             type="button"
@@ -241,17 +250,17 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
           <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
             {/* Storage & GitHub Sync */}
             <div className="space-y-2">
-              <label className="block text-[11px] uppercase tracking-[0.1em] text-hobo-muted">
+              <label className="block text-[11px] uppercase tracking-[0.12em] text-hobo-ink font-normal">
                 Storage Mode
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setStorageMode("local")}
-                  className={`py-2 border text-xs ${
+                  className={`py-2 border text-[10px] uppercase tracking-[0.08em] ${
                     storageMode === "local"
-                      ? "border-hobo-red bg-hobo-redSoft text-hobo-red font-medium"
-                      : "border-hobo-lineDark text-hobo-ink"
+                      ? "border-hobo-red bg-hobo-redSoft text-hobo-red font-normal"
+                      : "border-hobo-lineDark text-hobo-muted"
                   }`}
                 >
                   Local Only
@@ -259,10 +268,10 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setStorageMode("github")}
-                  className={`py-2 border text-xs ${
+                  className={`py-2 border text-[10px] uppercase tracking-[0.08em] ${
                     storageMode === "github"
-                      ? "border-hobo-red bg-hobo-redSoft text-hobo-red font-medium"
-                      : "border-hobo-lineDark text-hobo-ink"
+                      ? "border-hobo-red bg-hobo-redSoft text-hobo-red font-normal"
+                      : "border-hobo-lineDark text-hobo-muted"
                   }`}
                 >
                   GitHub Backup & Sync
@@ -281,19 +290,17 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
                       type="text"
                       value={githubOwner}
                       onChange={(e) => setGithubOwner(e.target.value)}
-                      placeholder="owner"
                       className="w-full px-2 py-1.5 border border-hobo-lineDark bg-white/60 text-hobo-ink outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-[10px] uppercase tracking-wider text-hobo-muted mb-1">
-                      Repository
+                      Repository Name
                     </label>
                     <input
                       type="text"
                       value={githubRepo}
                       onChange={(e) => setGithubRepo(e.target.value)}
-                      placeholder="planner-backup"
                       className="w-full px-2 py-1.5 border border-hobo-lineDark bg-white/60 text-hobo-ink outline-none"
                     />
                   </div>
@@ -308,7 +315,6 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
                       type={showToken ? "text" : "password"}
                       value={githubToken}
                       onChange={(e) => setGithubToken(e.target.value)}
-                      placeholder="github_pat_..."
                       className="flex-1 px-2 py-1.5 bg-transparent text-hobo-ink outline-none"
                     />
                     <button
@@ -325,17 +331,13 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] uppercase tracking-wider text-hobo-muted mb-1">
-                    Backup File Path
-                  </label>
-                  <input
-                    type="text"
-                    value={githubFilePath}
-                    onChange={(e) => setGithubFilePath(e.target.value)}
-                    placeholder="planner-data.json"
-                    className="w-full px-2 py-1.5 border border-hobo-lineDark bg-white/60 text-hobo-ink outline-none"
-                  />
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[10px] uppercase tracking-wider text-hobo-muted">
+                    Repository File Path
+                  </span>
+                  <span className="text-[11px] font-mono text-hobo-ink">
+                    {githubFilePath}
+                  </span>
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
@@ -343,7 +345,7 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
                     type="button"
                     disabled={isTesting}
                     onClick={() => void handleTestConnection()}
-                    className="px-2.5 py-1 border border-hobo-lineDark text-hobo-ink hover:border-hobo-red"
+                    className="px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] border border-hobo-lineDark text-hobo-ink hover:border-hobo-red"
                   >
                     {isTesting ? "Testing..." : "Test Connection"}
                   </button>
@@ -363,40 +365,42 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
 
             {/* Accent Color */}
             <div className="space-y-2">
-              <label className="block text-[11px] uppercase tracking-[0.1em] text-hobo-muted">
-                Accent Color
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                {ACCENT_PRESETS.map((preset) => (
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] uppercase tracking-[0.12em] text-hobo-ink font-normal shrink-0">
+                  Accent Color
+                </label>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {ACCENT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.hex}
+                      type="button"
+                      title={preset.name}
+                      onClick={() => {
+                        setAccentColor(preset.hex);
+                        applyAccentColor(preset.hex);
+                      }}
+                      style={{ backgroundColor: preset.hex }}
+                      className={`w-5 h-5 rounded-full border-2 transition-transform ${
+                        normalizeHexColor(accentColor) === preset.hex
+                          ? "border-hobo-ink scale-110"
+                          : "border-transparent"
+                      }`}
+                    />
+                  ))}
                   <button
-                    key={preset.hex}
                     type="button"
-                    title={preset.name}
-                    onClick={() => {
-                      setAccentColor(preset.hex);
-                      applyAccentColor(preset.hex);
-                    }}
-                    style={{ backgroundColor: preset.hex }}
-                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                      normalizeHexColor(accentColor) === preset.hex
-                        ? "border-hobo-ink scale-110"
-                        : "border-transparent"
+                    title="Custom color"
+                    onClick={() => setIsCustomPickerOpen((p) => !p)}
+                    style={{ backgroundColor: normalizeHexColor(accentColor) }}
+                    className={`px-1.5 h-5 border text-[10px] uppercase tracking-wider text-white ${
+                      isCustomPickerOpen
+                        ? "border-hobo-ink ring-1 ring-hobo-ink"
+                        : "border-hobo-lineDark"
                     }`}
-                  />
-                ))}
-                <button
-                  type="button"
-                  title="Custom color"
-                  onClick={() => setIsCustomPickerOpen((p) => !p)}
-                  style={{ backgroundColor: normalizeHexColor(accentColor) }}
-                  className={`px-2 h-6 border text-[10px] uppercase tracking-wider text-white ${
-                    isCustomPickerOpen
-                      ? "border-hobo-ink ring-1 ring-hobo-ink"
-                      : "border-hobo-lineDark"
-                  }`}
-                >
-                  Custom
-                </button>
+                  >
+                    Custom
+                  </button>
+                </div>
               </div>
               {isCustomPickerOpen && (
                 <MobileColorPicker
@@ -410,8 +414,8 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
             </div>
 
             {/* Time Format (Synced) */}
-            <div className="pt-2 border-t border-hobo-line flex items-center justify-between gap-2">
-              <span className="text-[11px] uppercase tracking-[0.12em] text-hobo-muted">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] uppercase tracking-[0.12em] text-hobo-ink font-normal">
                 Time Format
               </span>
               <div className="inline-flex border border-hobo-lineDark">
@@ -445,6 +449,34 @@ export const MobileSettingsModal: React.FC<MobileSettingsModalProps> = ({
                 >
                   12H
                 </button>
+              </div>
+            </div>
+
+            {/* Font Size (Local Only) */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] uppercase tracking-[0.12em] text-hobo-ink font-normal">
+                Font Size
+              </span>
+              <div className="inline-flex border border-hobo-lineDark">
+                {(["S", "M", "L"] as ContentFontSize[]).map((size, idx) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => {
+                      setContentFontSize(size);
+                      saveContentFontSize(size);
+                    }}
+                    className={`px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] ${
+                      idx > 0 ? "border-l border-hobo-lineDark" : ""
+                    } transition-colors ${
+                      contentFontSize === size
+                        ? "bg-hobo-red text-white"
+                        : "bg-white/60 text-hobo-ink"
+                    }`}
+                  >
+                    {size}
+                  </button>
+                ))}
               </div>
             </div>
 

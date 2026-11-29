@@ -10,7 +10,16 @@ import {
   initAccentColorOnBoot,
   saveAppSettings,
 } from "../../db/appSettingsRepo";
-import { syncConfigToRustBackend } from "../../services/githubSyncService";
+import {
+  switchDesktopProfile,
+  syncConfigToRustBackend,
+} from "../../services/githubSyncService";
+import {
+  getActiveProfileId,
+  getProfiles,
+  PlannerProfile,
+  subscribeProfiles,
+} from "../../../shared/profiles";
 import { usePlannerData } from "../../hooks/usePlannerData";
 import { subscribeMidnightRollover } from "../../../shared/plannerCore";
 import {
@@ -106,6 +115,18 @@ const DEFAULT_SQUARE_SIZE = 760;
 export const PlannerWidget: React.FC = () => {
   const [currentWeekDate, setCurrentWeekDate] = useState<Date>(() => new Date());
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [leftSplitPct, setLeftSplitPct] = useState(50);
+  const [profiles, setProfiles] = useState<PlannerProfile[]>(() => getProfiles());
+  const [activeProfileId, setActiveProfileId] = useState<string>(() =>
+    getActiveProfileId()
+  );
+
+  useEffect(() => {
+    return subscribeProfiles((list, active) => {
+      setProfiles(list);
+      setActiveProfileId(active);
+    });
+  }, []);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -425,6 +446,7 @@ export const PlannerWidget: React.FC = () => {
 
   useEffect(() => {
     let isMounted = true;
+    setTemperatureUnit(getSavedTemperatureUnit());
     void fetchWeatherForecast(false).then((data) => {
       if (isMounted) setWeather(data);
     });
@@ -439,7 +461,7 @@ export const PlannerWidget: React.FC = () => {
       isMounted = false;
       window.clearInterval(interval);
     };
-  }, []);
+  }, [activeProfileId]);
 
   const handleManualSyncAll = async () => {
     await Promise.all([
@@ -518,6 +540,10 @@ export const PlannerWidget: React.FC = () => {
         onToggleNotes={handleToggleNotes}
         onOpenSettings={() => setIsSettingsOpen(true)}
         githubSyncStatus={githubSyncStatus}
+        profiles={profiles}
+        activeProfileId={activeProfileId}
+        onSwitchProfile={(profileId) => void switchDesktopProfile(profileId)}
+        leftSplitPct={leftSplitPct}
       />
 
       {!isCollapsed && (
@@ -635,6 +661,7 @@ export const PlannerWidget: React.FC = () => {
             onUpdateWeekImage={(id, updates) => editWeekImage(id, updates)}
             onDeleteWeekImage={(id) => removeWeekImage(id)}
             onOpenWeatherLocation={() => setIsWeatherLocationOpen(true)}
+            onLeftSplitPctChange={setLeftSplitPct}
           />
           </div>
 

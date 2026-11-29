@@ -121,13 +121,13 @@ export const DateCountersTool: React.FC<DateCountersToolProps> = ({
           {counters.map((counter) => (
             <div
               key={counter.id}
-              className="group flex items-baseline justify-between gap-2 text-[11px] leading-snug text-hobo-red"
+              className="group flex items-baseline justify-between gap-2 hobo-content-compact text-hobo-red"
             >
               <div className="min-w-0 flex items-baseline gap-1.5 truncate">
                 <span className="truncate font-light">
                   {formatCounterText(counter)}
                 </span>
-                <span className="shrink-0 text-[9px] uppercase tracking-[0.08em] text-hobo-muted">
+                <span className="shrink-0 text-[length:calc(9px*var(--hobo-content-scale,1))] uppercase tracking-[0.08em] text-hobo-muted">
                   {formatCounterDateLabel(counter.target_date)}
                 </span>
               </div>

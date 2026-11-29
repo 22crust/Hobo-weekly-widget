@@ -43,6 +43,13 @@ import {
   TimeFormat,
 } from "../../../shared/timeFormat";
 import {
+  ContentFontSize,
+  getSavedContentFontSize,
+  saveContentFontSize,
+} from "../../../shared/contentFontSize";
+import { getActiveProfile } from "../../../shared/profiles";
+import { ManageProfilesModal } from "./ManageProfilesModal";
+import {
   AppSettings,
   CalendarFeedSyncResult,
   PlannerBackupPayload,
@@ -72,6 +79,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [initialMode, setInitialMode] = useState<StorageMode>("local");
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
+  const [isManageProfilesOpen, setIsManageProfilesOpen] = useState(false);
   const [storageMode, setStorageMode] = useState<StorageMode>("local");
   const [calendarEntries, setCalendarEntries] = useState<string[]>([""]);
   const [visibleCalendarIdx, setVisibleCalendarIdx] = useState<
@@ -91,6 +99,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [timeFormat, setTimeFormat] = useState<TimeFormat>(() =>
     getSavedTimeFormat()
+  );
+  const [contentFontSize, setContentFontSize] = useState<ContentFontSize>(() =>
+    getSavedContentFontSize()
   );
   const [showToken, setShowToken] = useState(false);
 
@@ -115,12 +126,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     });
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const reloadSettingsForProfile = () => {
+    const active = getActiveProfile();
     setStatusMessage(null);
     setPendingRemoteConflict(null);
     setAccentColor(getSavedAccentColorSync());
     setTimeFormat(getSavedTimeFormat());
+    setContentFontSize(getSavedContentFontSize());
     setFeedStatuses(getLatestCalendarFeedResults());
 
     void getAppSettings().then((s) => {
@@ -132,8 +144,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setGithubOwner(s.github_owner);
       setGithubRepo(s.github_repo);
       setGithubToken(s.github_token);
-      setGithubFilePath(s.github_file_path || "planner-data.json");
+      setGithubFilePath(
+        s.github_file_path || active.dataFile || "planner-data.json"
+      );
     });
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    reloadSettingsForProfile();
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -356,13 +375,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <span className="text-[11px] uppercase tracking-[0.16em] font-normal text-hobo-ink">
             SETTINGS &amp; SYNC
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-0.5 text-hobo-muted hover:text-hobo-red bg-transparent border-0 outline-none"
-          >
-            <X className="w-3.5 h-3.5 stroke-[1.5]" />
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsManageProfilesOpen(true)}
+              className="text-[9px] uppercase tracking-[0.12em] text-hobo-muted hover:text-hobo-red bg-transparent border-0 p-0 transition-colors"
+            >
+              Manage Profiles
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-0.5 text-hobo-muted hover:text-hobo-red bg-transparent border-0 outline-none"
+            >
+              <X className="w-3.5 h-3.5 stroke-[1.5]" />
+            </button>
+          </div>
         </div>
 
         {/* Modal Body */}
@@ -405,61 +433,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* 1. Accent Colour Selector */}
-          <div className="space-y-1.5">
-            <label className="block text-[10px] uppercase tracking-[0.14em] text-hobo-ink font-normal">
-              ACCENT COLOUR
-            </label>
+          {/* 1. Accent Colour, Time Format & Font Size */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[10px] uppercase tracking-[0.14em] text-hobo-ink font-normal shrink-0">
+                ACCENT COLOUR
+              </label>
 
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              {/* Tasteful Hobonichi-inspired preset swatches */}
-              <div className="flex items-center gap-2">
-                {ACCENT_COLOR_PRESETS.map((preset) => {
-                  const isActive =
-                    accentColor.toLowerCase() === preset.hex.toLowerCase();
-                  return (
-                    <button
-                      key={preset.hex}
-                      type="button"
-                      onClick={() => handleSelectAccentColor(preset.hex)}
-                      style={{ backgroundColor: preset.hex }}
-                      className={`w-5 h-5 border transition-transform ${
-                        isActive
-                          ? "border-hobo-ink scale-110 ring-1 ring-hobo-ink/50"
-                          : "border-hobo-lineDark hover:scale-105"
-                      }`}
+              <div className="flex items-center justify-end gap-2">
+                {/* Tasteful Hobonichi-inspired preset swatches */}
+                <div className="flex items-center gap-1.5">
+                  {ACCENT_COLOR_PRESETS.map((preset) => {
+                    const isActive =
+                      accentColor.toLowerCase() === preset.hex.toLowerCase();
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => handleSelectAccentColor(preset.hex)}
+                        style={{ backgroundColor: preset.hex }}
+                        className={`w-5 h-5 border transition-transform ${
+                          isActive
+                            ? "border-hobo-ink scale-110 ring-1 ring-hobo-ink/50"
+                            : "border-hobo-lineDark hover:scale-105"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                {/* Custom color picker + hex input */}
+                <div className="flex items-center gap-1.5">
+                  <label className="relative flex items-center cursor-pointer">
+                    <input
+                      type="color"
+                      value={
+                        /^#[0-9a-fA-F]{6}$/.test(accentColor)
+                          ? accentColor
+                          : DEFAULT_ACCENT_HEX
+                      }
+                      onChange={(e) => handleSelectAccentColor(e.target.value)}
+                      className="w-5 h-5 p-0 border border-hobo-lineDark bg-transparent cursor-pointer"
                     />
-                  );
-                })}
-              </div>
-
-              {/* Custom color picker + hex input */}
-              <div className="flex items-center gap-1.5">
-                <label className="relative flex items-center cursor-pointer">
+                  </label>
                   <input
-                    type="color"
-                    value={
-                      /^#[0-9a-fA-F]{6}$/.test(accentColor)
-                        ? accentColor
-                        : DEFAULT_ACCENT_HEX
-                    }
+                    type="text"
+                    value={accentColor}
                     onChange={(e) => handleSelectAccentColor(e.target.value)}
-                    className="w-5 h-5 p-0 border border-hobo-lineDark bg-transparent cursor-pointer"
+                    maxLength={7}
+                    className="w-16 bg-white/60 border border-hobo-lineDark px-1.5 py-0.5 text-[10px] font-mono text-hobo-ink uppercase outline-none focus:border-hobo-red"
                   />
-                </label>
-                <input
-                  type="text"
-                  value={accentColor}
-                  onChange={(e) => handleSelectAccentColor(e.target.value)}
-                  maxLength={7}
-                  className="w-16 bg-white/60 border border-hobo-lineDark px-1.5 py-0.5 text-[10px] font-mono text-hobo-ink uppercase outline-none focus:border-hobo-red"
-                />
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* 1b. Time Format Selector (Synced) */}
-          <div className="space-y-1.5 pt-2 border-t border-hobo-line">
             <div className="flex items-center justify-between">
               <label className="block text-[10px] uppercase tracking-[0.14em] text-hobo-ink font-normal">
                 TIME FORMAT
@@ -489,13 +516,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             </div>
+
+            <div className="flex items-center justify-between">
+              <label className="block text-[10px] uppercase tracking-[0.14em] text-hobo-ink font-normal">
+                FONT SIZE
+              </label>
+              <div className="inline-flex border border-hobo-lineDark">
+                {(["S", "M", "L"] as ContentFontSize[]).map((size, idx) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => {
+                      setContentFontSize(size);
+                      saveContentFontSize(size);
+                    }}
+                    className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] border-0 ${
+                      idx > 0 ? "border-l border-hobo-lineDark" : ""
+                    } transition-colors ${
+                      contentFontSize === size
+                        ? "bg-hobo-red text-white"
+                        : "bg-white/60 text-hobo-ink hover:text-hobo-red"
+                    }`}
+                  >
+                    {size}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* 2. Multi-Calendar Feeds (Google Calendar, Apple iCloud webcal://, Outlook .ics) */}
           <div className="space-y-2 pt-2 border-t border-hobo-line">
             <div className="flex items-center justify-between">
               <label className="block text-[10px] uppercase tracking-[0.14em] text-hobo-ink font-normal">
-                CALENDAR FEEDS (GOOGLE, APPLE ICLOUD, OUTLOOK .ICS)
+                CALENDAR FEEDS
               </label>
               <button
                 type="button"
@@ -568,7 +622,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               prev.map((item, i) => (i === idx ? val : item))
                             );
                           }}
-                          placeholder="https://... or webcal://p123-caldav.icloud.com/..."
                           className="w-full bg-white/60 border border-hobo-lineDark pl-2 pr-7 py-1 text-[11px] text-hobo-ink placeholder:text-hobo-faint outline-none focus:border-hobo-red font-light"
                         />
                         <button
@@ -634,7 +687,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* 3. Storage & Backup Mode Segmented Toggle */}
           <div className="space-y-1.5">
             <label className="block text-[10px] uppercase tracking-[0.14em] text-hobo-ink font-normal">
-              STORAGE &amp; BACKUP MODE
+              STORAGE MODE
             </label>
             <div className="grid grid-cols-2 border border-hobo-lineDark">
               <button
@@ -650,7 +703,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : "bg-transparent text-hobo-muted hover:text-hobo-ink"
                 }`}
               >
-                Local Only (This PC)
+                Local Only
               </button>
               <button
                 type="button"
@@ -664,7 +717,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : "bg-transparent text-hobo-muted hover:text-hobo-ink"
                 }`}
               >
-                Local + GitHub Backup
+                GitHub Backup &amp; Sync
               </button>
             </div>
           </div>
@@ -681,19 +734,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="text"
                     value={githubOwner}
                     onChange={(e) => setGithubOwner(e.target.value)}
-                    placeholder="e.g. octocat"
                     className="w-full bg-white/60 border border-hobo-lineDark px-2 py-1 text-[11px] text-hobo-ink placeholder:text-hobo-faint outline-none focus:border-hobo-red font-light"
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="block text-[9px] uppercase tracking-[0.12em] text-hobo-muted">
-                    PRIVATE REPOSITORY NAME
+                    REPOSITORY NAME
                   </label>
                   <input
                     type="text"
                     value={githubRepo}
                     onChange={(e) => setGithubRepo(e.target.value)}
-                    placeholder="e.g. planner-backup"
                     className="w-full bg-white/60 border border-hobo-lineDark px-2 py-1 text-[11px] text-hobo-ink placeholder:text-hobo-faint outline-none focus:border-hobo-red font-light"
                   />
                 </div>
@@ -701,14 +752,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="space-y-1">
                 <label className="block text-[9px] uppercase tracking-[0.12em] text-hobo-muted">
-                  PERSONAL ACCESS TOKEN (CONTENTS: READ &amp; WRITE)
+                  PERSONAL ACCESS TOKEN
                 </label>
                 <div className="relative flex items-center">
                   <input
                     type={showToken ? "text" : "password"}
                     value={githubToken}
                     onChange={(e) => setGithubToken(e.target.value)}
-                    placeholder="github_pat_..."
                     className="w-full bg-white/60 border border-hobo-lineDark pl-2 pr-7 py-1 text-[11px] text-hobo-ink placeholder:text-hobo-faint outline-none focus:border-hobo-red font-light"
                   />
                   <button
@@ -725,17 +775,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-[9px] uppercase tracking-[0.12em] text-hobo-muted">
-                  FILE PATH IN REPOSITORY
-                </label>
-                <input
-                  type="text"
-                  value={githubFilePath}
-                  onChange={(e) => setGithubFilePath(e.target.value)}
-                  placeholder="planner-data.json"
-                  className="w-full bg-white/60 border border-hobo-lineDark px-2 py-1 text-[11px] text-hobo-ink placeholder:text-hobo-faint outline-none focus:border-hobo-red font-light"
-                />
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="text-[9px] uppercase tracking-[0.12em] text-hobo-muted">
+                  REPOSITORY FILE PATH
+                </span>
+                <span className="text-[11px] font-mono text-hobo-ink">
+                  {githubFilePath}
+                </span>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
@@ -894,6 +940,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <SetupTutorialModal
         isOpen={isTutorialOpen}
         onClose={() => setIsTutorialOpen(false)}
+      />
+
+      <ManageProfilesModal
+        isOpen={isManageProfilesOpen}
+        onClose={() => setIsManageProfilesOpen(false)}
+        onProfileChanged={() => {
+          reloadSettingsForProfile();
+        }}
       />
     </div>
   );

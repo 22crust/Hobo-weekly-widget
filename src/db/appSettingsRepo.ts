@@ -1,5 +1,6 @@
 import { getDatabase, notifyDatabaseUpdated } from "./database";
 import { AppSettings, StorageMode } from "../types/planner";
+import { getProfileStorageKey } from "../../shared/profiles";
 
 interface RawAppSettingsRow {
   id: number;
@@ -63,7 +64,7 @@ function normalizeHexColor(hex: string): string {
  */
 export function getSavedAccentColorSync(): string {
   try {
-    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
+    const stored = localStorage.getItem(getProfileStorageKey(ACCENT_STORAGE_KEY));
     if (stored && isValidHexColor(stored)) {
       return normalizeHexColor(stored);
     }
@@ -110,7 +111,7 @@ export function applyAccentColorToDom(hexColor: string): void {
 export async function initAccentColorOnBoot(): Promise<void> {
   // 1. Apply synchronous localStorage value immediately if present
   try {
-    const cached = localStorage.getItem(ACCENT_STORAGE_KEY);
+    const cached = localStorage.getItem(getProfileStorageKey(ACCENT_STORAGE_KEY));
     if (cached && isValidHexColor(cached)) {
       applyAccentColorToDom(cached);
       return;
@@ -129,15 +130,17 @@ export async function initAccentColorOnBoot(): Promise<void> {
     if (dbColor && isValidHexColor(dbColor)) {
       const normalized = normalizeHexColor(dbColor);
       try {
-        localStorage.setItem(ACCENT_STORAGE_KEY, normalized);
+        localStorage.setItem(getProfileStorageKey(ACCENT_STORAGE_KEY), normalized);
       } catch {
         // Ignore
       }
       applyAccentColorToDom(normalized);
+      return;
     }
   } catch {
     // Never overwrite or reset the accent color on error
   }
+  applyAccentColorToDom(DEFAULT_ACCENT_HEX);
 }
 
 /**
@@ -151,7 +154,7 @@ export async function saveAccentColor(hexColor: string): Promise<void> {
   applyAccentColorToDom(normalized);
 
   try {
-    localStorage.setItem(ACCENT_STORAGE_KEY, normalized);
+    localStorage.setItem(getProfileStorageKey(ACCENT_STORAGE_KEY), normalized);
   } catch {
     // Ignore localStorage error
   }
@@ -197,7 +200,9 @@ export async function getAppSettings(): Promise<AppSettings> {
     // Prefer user's stored accent in localStorage, then DB row, without ever resetting the DOM
     let resolvedAccent = currentAccent;
     try {
-      const localStored = localStorage.getItem(ACCENT_STORAGE_KEY);
+      const localStored = localStorage.getItem(
+        getProfileStorageKey(ACCENT_STORAGE_KEY)
+      );
       if (localStored && isValidHexColor(localStored)) {
         resolvedAccent = normalizeHexColor(localStored);
       } else if (row.accent_color && isValidHexColor(row.accent_color)) {

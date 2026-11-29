@@ -6,6 +6,7 @@
   --hobo-grid-size: 16px;
   --hobo-accent-rgb: 201 74 56;
   --hobo-accent-hex: #C94A38;
+  --hobo-content-scale: 1;
 }
 
 html,
@@ -65,6 +66,30 @@ body,
 
 [data-drop-indicator="after"]::after {
   bottom: -0.5px;
+}
+
+.hobo-content-text {
+  font-size: calc(12px * var(--hobo-content-scale, 1));
+  line-height: calc(16px * var(--hobo-content-scale, 1));
+}
+
+.hobo-content-note {
+  font-size: calc(12px * var(--hobo-content-scale, 1));
+  line-height: calc(17px * var(--hobo-content-scale, 1));
+}
+
+.hobo-content-compact {
+  font-size: calc(11px * var(--hobo-content-scale, 1));
+  line-height: calc(16px * var(--hobo-content-scale, 1));
+}
+
+.hobo-content-sub {
+  font-size: calc(10px * var(--hobo-content-scale, 1));
+  line-height: calc(16px * var(--hobo-content-scale, 1));
+}
+
+.hobo-content-checkbox {
+  margin-top: calc((16px * var(--hobo-content-scale, 1) - 12px) / 2);
 }
 
 /* Minimal warm-paper scrollbars */

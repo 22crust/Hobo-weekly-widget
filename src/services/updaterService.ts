@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { pushLocalDataToGithubNow } from "./githubSyncService";
+import { getDesktopDbName } from "../../shared/profiles";
 
 const SKIPPED_UPDATE_STORAGE_KEY = "hobo_skipped_update_version";
 
@@ -55,7 +56,7 @@ export async function installAppUpdate(
   onProgress?: (pct: number | null) => void
 ): Promise<void> {
   try {
-    await invoke("backup_planner_db");
+    await invoke("backup_planner_db", { dbName: getDesktopDbName() });
   } catch (err) {
     console.warn("[updaterService] Pre-update local DB backup warning:", err);
   }

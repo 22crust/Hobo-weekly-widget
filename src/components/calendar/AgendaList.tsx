@@ -280,15 +280,15 @@ export const AgendaList: React.FC<AgendaListProps> = ({
           return (
             <div
               key={ev.instance_key}
-              className="group py-1 bg-transparent text-hobo-red text-xs space-y-0.5 pointer-events-auto"
+              className="group py-1 bg-transparent text-hobo-red hobo-content-text space-y-0.5 pointer-events-auto"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex items-center gap-2 flex-1">
-                  <span className="font-normal text-[10px] leading-none tracking-tight opacity-90 shrink-0">
+                  <span className="font-normal hobo-content-sub leading-none tracking-tight opacity-90 shrink-0">
                     {formatEventTimeLabel(ev, timeFormat)}
                   </span>
                   {ev.location && (
-                    <span className="min-w-0 inline-flex items-center gap-0.5 text-[10px] leading-none opacity-80">
+                    <span className="min-w-0 inline-flex items-center gap-0.5 hobo-content-sub leading-none opacity-80">
                       <MapPin className="w-2.5 h-2.5 stroke-[1.5] shrink-0 -translate-y-[1px]" />
                       <span className="truncate">{ev.location}</span>
                     </span>
@@ -322,7 +322,7 @@ export const AgendaList: React.FC<AgendaListProps> = ({
                 )}
               </div>
 
-              <div className="font-light text-[12px] leading-snug break-words">
+              <div className="font-light hobo-content-text break-words">
                 {ev.title}
               </div>
 

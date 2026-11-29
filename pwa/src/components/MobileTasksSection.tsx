@@ -42,7 +42,7 @@ const MobileBucketTextEditor: React.FC<MobileBucketTextEditorProps> = ({
       value={draft}
       onChange={handleChange}
       onBlur={handleBlur}
-      className="w-full py-1 bg-transparent text-[13.5px] leading-[20px] text-hobo-ink outline-none resize-y border-0"
+      className="w-full py-1 bg-transparent hobo-content-note-mobile text-hobo-ink outline-none resize-y border-0"
     />
   );
 };
@@ -199,7 +199,7 @@ export const MobileTasksSection: React.FC<MobileTasksSectionProps> = ({
                       [def.id]: e.target.value,
                     }))
                   }
-                  className="w-full text-[12.5px] bg-transparent text-hobo-ink outline-none py-0.5"
+                  className="w-full hobo-content-text-mobile bg-transparent text-hobo-ink outline-none py-0.5"
                 />
               </form>
             </div>

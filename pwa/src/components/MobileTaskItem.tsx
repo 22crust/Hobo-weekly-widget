@@ -215,7 +215,7 @@ export const MobileTaskItem: React.FC<MobileTaskItemProps> = ({
         data-task-sync-id={task.sync_id}
         data-task-completed={task.is_completed ? "1" : "0"}
         onPointerDown={handlePointerDown}
-        className={`relative py-[1px] flex items-start gap-1.5 text-[12.5px] leading-[16px] group select-none ${
+        className={`relative py-[1px] flex items-start gap-1.5 hobo-content-text-mobile group select-none ${
           dragPos ? "opacity-35" : ""
         }`}
       >
@@ -224,7 +224,7 @@ export const MobileTaskItem: React.FC<MobileTaskItemProps> = ({
           type="button"
           data-no-drag="true"
           onClick={() => onToggle(task)}
-          className={`mt-[2px] w-3 h-3 shrink-0 border flex items-center justify-center transition-colors ${
+          className={`hobo-content-checkbox w-3 h-3 shrink-0 border flex items-center justify-center transition-colors ${
             task.is_completed
               ? "border-hobo-muted bg-hobo-muted/20 text-hobo-muted"
               : "border-hobo-lineDark hover:border-hobo-red bg-transparent"
@@ -234,7 +234,7 @@ export const MobileTaskItem: React.FC<MobileTaskItemProps> = ({
           {task.is_completed && <Check className="w-2.5 h-2.5 stroke-[2]" />}
         </button>
 
-        <div className="min-w-0 flex-1 leading-[16px]">
+        <div className="min-w-0 flex-1">
           {isEditing ? (
             <input
               type="text"
@@ -249,7 +249,7 @@ export const MobileTaskItem: React.FC<MobileTaskItemProps> = ({
                 }
               }}
               autoFocus
-              className="block w-full p-0 text-[12.5px] leading-[16px] bg-transparent border-b border-hobo-red text-hobo-ink outline-none"
+              className="block w-full p-0 hobo-content-text-mobile bg-transparent border-b border-hobo-red text-hobo-ink outline-none"
             />
           ) : (
             <button
@@ -259,7 +259,7 @@ export const MobileTaskItem: React.FC<MobileTaskItemProps> = ({
                 setDraft(task.title);
                 setIsEditing(true);
               }}
-              className={`block p-0 border-0 bg-transparent text-left w-full text-[12.5px] leading-[16px] break-words ${
+              className={`block p-0 border-0 bg-transparent text-left w-full hobo-content-text-mobile break-words ${
                 task.is_completed
                   ? "line-through text-hobo-muted"
                   : "text-hobo-ink"

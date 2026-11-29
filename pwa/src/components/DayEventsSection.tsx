@@ -250,20 +250,20 @@ export const DayEventsSection: React.FC<DayEventsSectionProps> = ({
           {visibleEvents.map((ev) => (
             <div
               key={ev.instance_key}
-              className="px-0 py-0.5 text-xs flex items-start justify-between gap-1.5 bg-transparent text-hobo-red select-none"
+              className="px-0 py-0.5 hobo-content-text flex items-start justify-between gap-1.5 bg-transparent text-hobo-red select-none"
             >
-              <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-1.5 leading-[16px]">
-                <span className="shrink-0 font-normal text-[10px] leading-[16px] tracking-tight opacity-90">
+              <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-1.5">
+                <span className="shrink-0 font-normal hobo-content-sub tracking-tight opacity-90">
                   {formatEventTimeRange(ev, timeFormat)}
                 </span>
-                <span className="font-light leading-[16px] break-words">
+                <span className="font-light break-words">
                   {ev.title}
                 </span>
                 {ev.is_repeating && (
                   <Repeat className="w-2.5 h-2.5 opacity-75 shrink-0" />
                 )}
                 {ev.location && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] leading-[16px] opacity-75 shrink-0">
+                  <span className="inline-flex items-center gap-0.5 hobo-content-sub opacity-75 shrink-0">
                     <MapPin className="w-2.5 h-2.5 stroke-[1.5] shrink-0" />
                     <span className="truncate max-w-[140px]">
                       {ev.location}

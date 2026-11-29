@@ -1,10 +1,36 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
-import { getAppSettings } from "../db/appSettingsRepo";
+import { extractRemoteTasks } from "../../shared/plannerCore";
+import { getAppSettings, initAccentColorOnBoot } from "../db/appSettingsRepo";
+import {
+  closeProfileDatabaseIfOpen,
+  getDatabase,
+  notifyDatabaseUpdated,
+  openDatabaseForProfile,
+  resetDatabaseConnection,
+} from "../db/database";
+import { initContentFontSizeOnBoot } from "../../shared/contentFontSize";
 import {
   applyRemotePreferences,
   getSyncedPreferencesForBackup,
 } from "../../shared/timeFormat";
+import {
+  buildEmptyProfilePayloads,
+  buildProfilesManifest,
+  createProfileRecord,
+  deleteProfileRecord,
+  flushPendingTextDrafts,
+  getActiveProfileId,
+  getDesktopDbName,
+  getProfiles,
+  PlannerProfile,
+  PROFILES_MANIFEST_PATH,
+  ProfilesManifest,
+  reconcileRemoteProfilesManifest,
+  renameProfileRecord,
+  setActiveProfileId,
+} from "../../shared/profiles";
+import { waitForInFlightCalendarSync } from "./icsSync";
 import {
   getAllLocalTasks,
   purgeAllSoftDeletedRecordsNow,
@@ -52,7 +78,9 @@ interface GithubPullResult {
 }
 
 let inFlightGithubPull: Promise<void> | null = null;
+let inFlightCalendarCachePush: Promise<void> | null = null;
 let lastGithubCheckAt = 0;
+const dirtyProfiles = new Set<string>();
 
 function toRustGithubConfig(settings: AppSettings) {
   return {
@@ -65,18 +93,7 @@ function toRustGithubConfig(settings: AppSettings) {
   };
 }
 
-/**
- * Extracts `tasks` from a `PlannerBackupPayload`, supporting both the current
- * `tasks` field and any legacy `local_tasks` alias.
- */
-export function extractRemoteTasks(
-  payload: PlannerBackupPayload | null | undefined
-): LocalTask[] {
-  if (!payload) return [];
-  if (Array.isArray(payload.tasks)) return payload.tasks;
-  if (Array.isArray(payload.local_tasks)) return payload.local_tasks;
-  return [];
-}
+export { extractRemoteTasks };
 
 /**
  * Builds the full versioned `PlannerBackupPayload` (`schema_version: 1`) snapshot
@@ -171,11 +188,13 @@ export async function checkGithubRemoteFile(
 export async function pushLocalDataToGithubNow(
   overwriteRemote = false
 ): Promise<number> {
+  const expectedProfileId = getActiveProfileId();
   const payload = await buildLocalBackupPayload();
   const merged = await invoke<PlannerBackupPayload>("sync_to_github_now", {
     payload,
     overwriteRemote,
   });
+  dirtyProfiles.delete(expectedProfileId);
   if (!overwriteRemote && merged) {
     applyRemotePreferences(merged.preferences);
     await upsertRemoteBackupIntoLocal(
@@ -208,10 +227,14 @@ export async function pushLocalDataToGithubNow(
  * `id` + newest (`updated_at` vs. `deleted_at`), and pushes the combined dataset.
  */
 export async function queueDebouncedGithubPush(): Promise<void> {
+  const expectedProfileId = getActiveProfileId();
+  dirtyProfiles.add(expectedProfileId);
   try {
     const settings = await getAppSettings();
+    if (getActiveProfileId() !== expectedProfileId) return;
     if (settings.storage_mode !== "github") return;
     const payload = await buildLocalBackupPayload();
+    if (getActiveProfileId() !== expectedProfileId) return;
     await invoke("queue_debounced_github_push", { payload });
   } catch (err) {
     console.warn("[githubSyncService] queueDebouncedGithubPush error:", err);
@@ -231,7 +254,9 @@ export async function pullAndMergeFromGithub(
     return inFlightGithubPull;
   }
 
+  let shouldRepullAfterSwitch = false;
   inFlightGithubPull = (async () => {
+    const expectedProfileId = getActiveProfileId();
     let purgedCount = 0;
     if (runStartupPurge) {
       try {
@@ -240,10 +265,24 @@ export async function pullAndMergeFromGithub(
         console.warn("[githubSyncService] purgeExpiredSoftDeletedRecords error:", err);
       }
     }
+    if (getActiveProfileId() !== expectedProfileId) {
+      shouldRepullAfterSwitch = true;
+      return;
+    }
 
     const settings = await getAppSettings();
+    if (getActiveProfileId() !== expectedProfileId) {
+      shouldRepullAfterSwitch = true;
+      return;
+    }
     await syncConfigToRustBackend(settings);
     if (settings.storage_mode !== "github") return;
+
+    await pullProfilesManifestFromGithub(settings);
+    if (getActiveProfileId() !== expectedProfileId) {
+      shouldRepullAfterSwitch = true;
+      return;
+    }
 
     lastGithubCheckAt = Date.now();
     let pullResult: GithubPullResult | null = null;
@@ -272,9 +311,14 @@ export async function pullAndMergeFromGithub(
       console.warn("[githubSyncService] pull_from_github warning:", err);
     }
 
-    // If remote returned 304 Not Modified on a periodic/focus check and nothing was purged,
-    // skip the push round-trip (offline/local edits are already pushed by the 15s debounce).
-    if (pullResult?.not_modified && !runStartupPurge && purgedCount === 0) {
+    // If remote already exists and we aren't running a startup purge or flushing local edits,
+    // skip the redundant second round-trip (`sync_to_github_now`).
+    if (
+      pullResult?.exists &&
+      !runStartupPurge &&
+      purgedCount === 0 &&
+      !dirtyProfiles.has(expectedProfileId)
+    ) {
       return;
     }
 
@@ -284,11 +328,15 @@ export async function pullAndMergeFromGithub(
         payload: mergedPayload,
         overwriteRemote: false,
       });
+      dirtyProfiles.delete(expectedProfileId);
     } catch (err) {
       console.warn("[githubSyncService] sync_to_github_now warning:", err);
     }
   })().finally(() => {
     inFlightGithubPull = null;
+    if (shouldRepullAfterSwitch) {
+      void pullAndMergeFromGithub(false);
+    }
   });
 
   return inFlightGithubPull;
@@ -420,20 +468,41 @@ export async function resolveInitialGithubMigration(
  * in the configured GitHub repository so a future mobile PWA can display them.
  */
 export async function pushCalendarCacheToGithub(): Promise<void> {
-  try {
-    const settings = await getAppSettings();
-    if (settings.storage_mode !== "github") return;
-    await syncConfigToRustBackend(settings);
-    const events = await getAllCachedCalendarEvents();
-    const payload: CalendarCachePayload = {
-      schema_version: CURRENT_SCHEMA_VERSION,
-      exported_at: new Date().toISOString(),
-      events,
-    };
-    await invoke("push_calendar_cache_to_github", { payload });
-  } catch (err) {
-    console.warn("[githubSyncService] pushCalendarCacheToGithub error:", err);
-  }
+  const expectedProfileId = getActiveProfileId();
+  const prev = inFlightCalendarCachePush;
+  const run = (async () => {
+    if (prev) {
+      try {
+        await prev;
+      } catch {
+        // Ignore previous failure
+      }
+    }
+    if (getActiveProfileId() !== expectedProfileId) return;
+    try {
+      const settings = await getAppSettings();
+      if (getActiveProfileId() !== expectedProfileId) return;
+      if (settings.storage_mode !== "github") return;
+      await syncConfigToRustBackend(settings);
+      if (getActiveProfileId() !== expectedProfileId) return;
+      const events = await getAllCachedCalendarEvents();
+      if (getActiveProfileId() !== expectedProfileId) return;
+      const payload: CalendarCachePayload = {
+        schema_version: CURRENT_SCHEMA_VERSION,
+        exported_at: new Date().toISOString(),
+        events,
+      };
+      await invoke("push_calendar_cache_to_github", { payload });
+    } catch (err) {
+      console.warn("[githubSyncService] pushCalendarCacheToGithub error:", err);
+    }
+  })().finally(() => {
+    if (inFlightCalendarCachePush === run) {
+      inFlightCalendarCachePush = null;
+    }
+  });
+  inFlightCalendarCachePush = run;
+  return run;
 }
 
 /**
@@ -451,5 +520,324 @@ export async function onGithubSyncStatus(
     );
   } catch {
     return () => {};
+  }
+}
+
+function hasActiveGithubConfig(settings: AppSettings): boolean {
+  return (
+    settings.storage_mode === "github" &&
+    settings.github_token.trim() !== "" &&
+    settings.github_owner.trim() !== "" &&
+    settings.github_repo.trim() !== ""
+  );
+}
+
+export async function pullProfilesManifestFromGithub(
+  settingsOverride?: AppSettings
+): Promise<PlannerProfile[]> {
+  try {
+    const settings = settingsOverride ?? (await getAppSettings());
+    if (!hasActiveGithubConfig(settings)) return getProfiles();
+    const raw = await invoke<string | null>("fetch_github_json_at_path", {
+      config: toRustGithubConfig(settings),
+      path: PROFILES_MANIFEST_PATH,
+    });
+    if (!raw) return getProfiles();
+    const parsed = JSON.parse(raw) as ProfilesManifest;
+    const { profiles, removedIds, activeWasRemoved, nextActiveId } =
+      reconcileRemoteProfilesManifest(parsed);
+
+    for (const removedId of removedIds) {
+      await closeProfileDatabaseIfOpen(removedId);
+      try {
+        await invoke("delete_profile_database", {
+          dbName: getDesktopDbName(removedId),
+        });
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (activeWasRemoved) {
+      await switchDesktopProfile(nextActiveId, true);
+    }
+
+    return profiles;
+  } catch (err) {
+    console.warn("[githubSyncService] pullProfilesManifestFromGithub warning:", err);
+    return getProfiles();
+  }
+}
+
+export async function pushProfilesManifestToGithub(
+  settingsOverride?: AppSettings
+): Promise<void> {
+  const settings = settingsOverride ?? (await getAppSettings());
+  if (!hasActiveGithubConfig(settings)) return;
+  const manifest = buildProfilesManifest();
+  await invoke("put_github_json_at_path", {
+    config: toRustGithubConfig(settings),
+    path: PROFILES_MANIFEST_PATH,
+    jsonContent: JSON.stringify(manifest, null, 2),
+    message: "Update profiles.json",
+  });
+}
+
+export async function createDesktopProfile(
+  name: string,
+  suffix: string
+): Promise<{ profile: PlannerProfile } | { error: string }> {
+  const currentSettings = await getAppSettings();
+  const isGithubLinked = hasActiveGithubConfig(currentSettings);
+  if (isGithubLinked && typeof navigator !== "undefined" && !navigator.onLine) {
+    return {
+      error:
+        "You appear to be offline. Connect to the internet to create and sync a new profile.",
+    };
+  }
+
+  const created = createProfileRecord(name, suffix);
+  if ("error" in created) return created;
+
+  const { profile } = created;
+
+  try {
+    const db = await openDatabaseForProfile(profile);
+    if (isGithubLinked) {
+      await db.execute(
+        `UPDATE app_settings
+         SET storage_mode = 'github',
+             github_token = $1,
+             github_owner = $2,
+             github_repo = $3,
+             github_file_path = $4
+         WHERE id = 1`,
+        [
+          currentSettings.github_token.trim(),
+          currentSettings.github_owner.trim(),
+          currentSettings.github_repo.trim(),
+          profile.dataFile,
+        ]
+      );
+    }
+    if (profile.id !== getActiveProfileId()) {
+      try {
+        await db.close(db.path);
+      } catch {
+        // Ignore
+      }
+    }
+  } catch (err) {
+    deleteProfileRecord(profile.id);
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to initialize profile database.",
+    };
+  }
+
+  if (isGithubLinked) {
+    const newConfig = toRustGithubConfig({
+      ...currentSettings,
+      github_file_path: profile.dataFile,
+    });
+    const { dataPayload, cachePayload } = buildEmptyProfilePayloads(
+      CURRENT_SCHEMA_VERSION,
+      getSyncedPreferencesForBackup()
+    );
+    try {
+      await invoke("put_github_json_at_path", {
+        config: newConfig,
+        path: profile.dataFile,
+        jsonContent: JSON.stringify(dataPayload, null, 2),
+        message: `Initialize ${profile.dataFile}`,
+      });
+      await invoke("put_github_json_at_path", {
+        config: newConfig,
+        path: profile.calendarFile,
+        jsonContent: JSON.stringify(cachePayload, null, 2),
+        message: `Initialize ${profile.calendarFile}`,
+      });
+      await pushProfilesManifestToGithub(currentSettings);
+    } catch (err) {
+      deleteProfileRecord(profile.id);
+      await closeProfileDatabaseIfOpen(profile.id);
+      try {
+        await invoke("delete_profile_database", {
+          dbName: getDesktopDbName(profile.id),
+        });
+      } catch {
+        // Ignore cleanup failure
+      }
+      return {
+        error:
+          err instanceof Error
+            ? `Failed to sync new profile to GitHub: ${err.message}`
+            : "Failed to sync new profile to GitHub.",
+      };
+    }
+  }
+
+  return { profile };
+}
+
+export async function renameDesktopProfile(
+  profileId: string,
+  newName: string
+): Promise<PlannerProfile[]> {
+  const updated = renameProfileRecord(profileId, newName);
+  const settings = await getAppSettings();
+  if (hasActiveGithubConfig(settings)) {
+    await pushProfilesManifestToGithub(settings);
+  }
+  return updated;
+}
+
+export async function deleteDesktopProfile(profileId: string): Promise<void> {
+  const activeBefore = getActiveProfileId();
+  const activeSettings = await getAppSettings();
+
+  // Check if deleted profile itself or active profile has GitHub linked
+  let githubConfigToUse: AppSettings | null = hasActiveGithubConfig(activeSettings)
+    ? activeSettings
+    : null;
+
+  const { deleted, nextActiveId } = deleteProfileRecord(profileId);
+  if (!deleted) return;
+
+  if (!githubConfigToUse) {
+    try {
+      const db = await openDatabaseForProfile(deleted);
+      const rows = await db.select<
+        { storage_mode: string; github_token: string; github_owner: string; github_repo: string }[]
+      >(`SELECT storage_mode, github_token, github_owner, github_repo FROM app_settings WHERE id = 1`);
+      const r = rows[0];
+      if (
+        r &&
+        r.storage_mode === "github" &&
+        r.github_token.trim() &&
+        r.github_owner.trim() &&
+        r.github_repo.trim()
+      ) {
+        githubConfigToUse = {
+          ...activeSettings,
+          storage_mode: "github",
+          github_token: r.github_token,
+          github_owner: r.github_owner,
+          github_repo: r.github_repo,
+          github_file_path: deleted.dataFile,
+        };
+      }
+      await db.close(db.path);
+    } catch {
+      // Ignore
+    }
+  }
+
+  await closeProfileDatabaseIfOpen(profileId);
+  try {
+    await invoke("delete_profile_database", {
+      dbName: getDesktopDbName(profileId),
+    });
+  } catch (err) {
+    console.warn("[githubSyncService] delete_profile_database warning:", err);
+  }
+
+  if (githubConfigToUse) {
+    await invoke("delete_github_profile_files", {
+      config: toRustGithubConfig(githubConfigToUse),
+      paths: [deleted.dataFile, deleted.calendarFile],
+    });
+    await pushProfilesManifestToGithub(githubConfigToUse);
+  }
+
+  if (activeBefore === profileId) {
+    await switchDesktopProfile(nextActiveId, true, true);
+  }
+}
+
+export async function switchDesktopProfile(
+  profileId: string,
+  skipInFlightWait = false,
+  skipFlushBeforeSwitch = false
+): Promise<void> {
+  if (!skipFlushBeforeSwitch) {
+    await flushPendingTextDrafts();
+  }
+  if (!skipInFlightWait) {
+    if (inFlightGithubPull) {
+      try {
+        await inFlightGithubPull;
+      } catch {
+        // Ignore
+      }
+    }
+    await waitForInFlightCalendarSync();
+    if (inFlightCalendarCachePush) {
+      try {
+        await inFlightCalendarCachePush;
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  const prevProfileId = getActiveProfileId();
+  const prevSettings = await getAppSettings();
+  if (
+    !skipFlushBeforeSwitch &&
+    prevSettings.storage_mode === "github" &&
+    dirtyProfiles.has(prevProfileId)
+  ) {
+    try {
+      await pushLocalDataToGithubNow(false);
+    } catch {
+      // Best-effort flush before switching
+    }
+    if (inFlightCalendarCachePush) {
+      try {
+        await inFlightCalendarCachePush;
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  lastGithubCheckAt = 0;
+  setActiveProfileId(profileId);
+  await resetDatabaseConnection();
+  initContentFontSizeOnBoot();
+
+  let nextSettings = await getAppSettings();
+  const targetProfile = getProfiles().find((p) => p.id === profileId);
+
+  // Auto-seed GitHub credentials if switching to a newly discovered remote profile
+  if (!hasActiveGithubConfig(nextSettings) && hasActiveGithubConfig(prevSettings)) {
+    const db = await getDatabase();
+    await db.execute(
+      `UPDATE app_settings
+       SET storage_mode = 'github',
+           github_token = $1,
+           github_owner = $2,
+           github_repo = $3,
+           github_file_path = $4
+       WHERE id = 1`,
+      [
+        prevSettings.github_token.trim(),
+        prevSettings.github_owner.trim(),
+        prevSettings.github_repo.trim(),
+        targetProfile?.dataFile || "planner-data.json",
+      ]
+    );
+    nextSettings = await getAppSettings();
+  }
+
+  await initAccentColorOnBoot();
+  await syncConfigToRustBackend(nextSettings);
+  await notifyDatabaseUpdated("github_sync:profile_switch");
+
+  if (nextSettings.storage_mode === "github") {
+    void pullAndMergeFromGithub(false);
   }
 }

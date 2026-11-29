@@ -134,7 +134,7 @@ export const MobileNotesTab: React.FC = () => {
         value={draftContent}
         onChange={handleChange}
         onBlur={handleBlur}
-        className="flex-1 w-full py-1 bg-transparent text-[13.5px] leading-[20px] text-hobo-ink outline-none resize-none"
+        className="flex-1 w-full py-1 bg-transparent hobo-content-note-mobile text-hobo-ink outline-none resize-none"
       />
     </div>
   );

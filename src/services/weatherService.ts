@@ -1,6 +1,7 @@
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { format } from "date-fns";
 import { DailyWeather, WeatherData } from "../types/planner";
+import { getProfileStorageKey } from "../../shared/profiles";
 
 export interface SavedWeatherLocation {
   city: string;
@@ -26,7 +27,9 @@ export type TemperatureUnit = "C" | "F";
 
 export function getSavedTemperatureUnit(): TemperatureUnit {
   try {
-    return localStorage.getItem(WEATHER_UNIT_KEY) === "F" ? "F" : "C";
+    return localStorage.getItem(getProfileStorageKey(WEATHER_UNIT_KEY)) === "F"
+      ? "F"
+      : "C";
   } catch {
     return "C";
   }
@@ -34,7 +37,7 @@ export function getSavedTemperatureUnit(): TemperatureUnit {
 
 export function saveTemperatureUnit(unit: TemperatureUnit): void {
   try {
-    localStorage.setItem(WEATHER_UNIT_KEY, unit);
+    localStorage.setItem(getProfileStorageKey(WEATHER_UNIT_KEY), unit);
   } catch {
     // Ignore storage error
   }
@@ -84,7 +87,7 @@ async function safeGetJson<T>(url: string): Promise<T> {
 
 export function getSavedWeatherLocation(): SavedWeatherLocation | null {
   try {
-    const raw = localStorage.getItem(WEATHER_LOCATION_KEY);
+    const raw = localStorage.getItem(getProfileStorageKey(WEATHER_LOCATION_KEY));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedWeatherLocation>;
     if (
@@ -107,8 +110,11 @@ export function getSavedWeatherLocation(): SavedWeatherLocation | null {
 
 export function saveWeatherLocation(loc: SavedWeatherLocation): void {
   try {
-    localStorage.setItem(WEATHER_LOCATION_KEY, JSON.stringify(loc));
-    localStorage.removeItem(WEATHER_CACHE_KEY);
+    localStorage.setItem(
+      getProfileStorageKey(WEATHER_LOCATION_KEY),
+      JSON.stringify(loc)
+    );
+    localStorage.removeItem(getProfileStorageKey(WEATHER_CACHE_KEY));
   } catch {
     // Ignore storage error
   }
@@ -148,7 +154,9 @@ export async function fetchWeatherForecast(
 
   if (!forceRefresh) {
     try {
-      const rawCache = localStorage.getItem(WEATHER_CACHE_KEY);
+      const rawCache = localStorage.getItem(
+        getProfileStorageKey(WEATHER_CACHE_KEY)
+      );
       if (rawCache) {
         const cached = JSON.parse(rawCache) as { ts: number; data: WeatherData };
         if (
@@ -219,7 +227,7 @@ export async function fetchWeatherForecast(
 
     try {
       localStorage.setItem(
-        WEATHER_CACHE_KEY,
+        getProfileStorageKey(WEATHER_CACHE_KEY),
         JSON.stringify({ ts: Date.now(), data })
       );
     } catch {

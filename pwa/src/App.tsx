@@ -10,6 +10,13 @@ import { MobileTasksSection } from "./components/MobileTasksSection";
 import { MobileWeekBoard } from "./components/MobileWeekBoard";
 import { TopBar } from "./components/TopBar";
 import { saveAppSettings } from "./db/plannerRepo";
+import { switchMobileProfile } from "./services/githubSyncService";
+import {
+  getActiveProfileId,
+  getProfiles,
+  PlannerProfile,
+  subscribeProfiles,
+} from "../../shared/profiles";
 import { useMobilePlannerData } from "./hooks/useMobilePlannerData";
 import { subscribeMidnightRollover } from "../../shared/plannerCore";
 
@@ -33,6 +40,17 @@ export function App() {
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAuthPromptOpen, setIsAuthPromptOpen] = useState(false);
+  const [profiles, setProfiles] = useState<PlannerProfile[]>(() => getProfiles());
+  const [activeProfileId, setActiveProfileId] = useState<string>(() =>
+    getActiveProfileId()
+  );
+
+  useEffect(() => {
+    return subscribeProfiles((list, active) => {
+      setProfiles(list);
+      setActiveProfileId(active);
+    });
+  }, []);
 
   const lastRealWeekRef = useRef<string>(
     format(startOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd")
@@ -143,6 +161,9 @@ export function App() {
             onRefresh={() => void actions.refreshNow()}
             onOpenSettings={() => setIsSettingsOpen(true)}
             onOpenGithubAuthPrompt={() => setIsAuthPromptOpen(true)}
+            profiles={profiles}
+            activeProfileId={activeProfileId}
+            onSwitchProfile={(profileId) => void switchMobileProfile(profileId)}
           />
         )}
 
