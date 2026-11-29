@@ -1,3 +1,5 @@
+import { getProfileStorageKey, PROFILES_CHANGED_EVENT } from "./profiles";
+
 export type CalendarToolId =
   | "year_in_days"
   | "mood_tracker"
@@ -58,7 +60,7 @@ export function normalizeCalendarToolsList(raw: unknown): CalendarToolId[] {
 
 export function getSavedCalendarTools(): CalendarToolId[] {
   try {
-    const raw = localStorage.getItem(TOOLS_STORAGE_KEY);
+    const raw = localStorage.getItem(getProfileStorageKey(TOOLS_STORAGE_KEY));
     if (!raw) return [...DEFAULT_VISIBLE_CALENDAR_TOOLS];
     return normalizeCalendarToolsList(JSON.parse(raw));
   } catch {
@@ -69,7 +71,7 @@ export function getSavedCalendarTools(): CalendarToolId[] {
 export function getSavedCalendarToolsUpdatedAt(): string {
   try {
     return (
-      localStorage.getItem(TOOLS_UPDATED_AT_KEY) ||
+      localStorage.getItem(getProfileStorageKey(TOOLS_UPDATED_AT_KEY)) ||
       "1970-01-01T00:00:00.000Z"
     );
   } catch {
@@ -83,8 +85,14 @@ export function saveCalendarTools(
 ): CalendarToolId[] {
   const normalized = normalizeCalendarToolsList(tools);
   try {
-    localStorage.setItem(TOOLS_STORAGE_KEY, JSON.stringify(normalized));
-    localStorage.setItem(TOOLS_UPDATED_AT_KEY, updatedAt);
+    localStorage.setItem(
+      getProfileStorageKey(TOOLS_STORAGE_KEY),
+      JSON.stringify(normalized)
+    );
+    localStorage.setItem(
+      getProfileStorageKey(TOOLS_UPDATED_AT_KEY),
+      updatedAt
+    );
   } catch {
     // Ignore storage errors
   }
@@ -130,14 +138,19 @@ export function subscribeCalendarTools(
     );
   };
   const onStorage = (e: StorageEvent) => {
-    if (e.key === TOOLS_STORAGE_KEY) {
+    if (e.key?.startsWith(TOOLS_STORAGE_KEY)) {
       callback(getSavedCalendarTools());
     }
   };
+  const onProfileChange = () => {
+    callback(getSavedCalendarTools());
+  };
   window.addEventListener(TOOLS_EVENT, onEvent);
   window.addEventListener("storage", onStorage);
+  window.addEventListener(PROFILES_CHANGED_EVENT, onProfileChange);
   return () => {
     window.removeEventListener(TOOLS_EVENT, onEvent);
     window.removeEventListener("storage", onStorage);
+    window.removeEventListener(PROFILES_CHANGED_EVENT, onProfileChange);
   };
 }

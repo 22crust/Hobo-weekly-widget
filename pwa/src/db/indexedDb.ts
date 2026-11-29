@@ -1,4 +1,5 @@
-const DB_NAME = "local-planner-pwa";
+import { getMobileIndexedDbName } from "../../../shared/profiles";
+
 const DB_VERSION = 3;
 
 export type StoreName =
@@ -12,6 +13,7 @@ export type StoreName =
   | "meta";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+let activeDbName: string | null = null;
 const updateListeners = new Set<(source?: string) => void>();
 
 export function onDatabaseUpdated(
@@ -33,11 +35,9 @@ export function notifyDatabaseUpdated(source?: string): void {
   }
 }
 
-export function openIndexedDb(): Promise<IDBDatabase> {
-  if (dbPromise) return dbPromise;
-
-  dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+function openNamedIndexedDb(dbName: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(dbName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains("tasks")) {
@@ -70,8 +70,87 @@ export function openIndexedDb(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
 
+export async function resetIndexedDbConnection(): Promise<void> {
+  const prevPromise = dbPromise;
+  dbPromise = null;
+  activeDbName = null;
+  if (prevPromise) {
+    try {
+      const db = await prevPromise;
+      db.close();
+    } catch {
+      // Ignore close errors
+    }
+  }
+}
+
+export async function deleteProfileIndexedDb(profileId: string): Promise<void> {
+  const targetName = getMobileIndexedDbName(profileId);
+  if (activeDbName === targetName) {
+    await resetIndexedDbConnection();
+  }
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase(targetName);
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  });
+}
+
+export async function openIndexedDb(): Promise<IDBDatabase> {
+  const targetName = getMobileIndexedDbName();
+  if (dbPromise && activeDbName === targetName) {
+    return dbPromise;
+  }
+  if (dbPromise && activeDbName !== targetName) {
+    await resetIndexedDbConnection();
+  }
+
+  activeDbName = targetName;
+  dbPromise = openNamedIndexedDb(targetName);
   return dbPromise;
+}
+
+export async function putInNamedIndexedDb<T>(
+  dbName: string,
+  storeName: StoreName,
+  value: T
+): Promise<void> {
+  const db = await openNamedIndexedDb(dbName);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.objectStore(storeName).put(value);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    if (activeDbName !== dbName) {
+      db.close();
+    }
+  }
+}
+
+export async function getFromNamedIndexedDb<T>(
+  dbName: string,
+  storeName: StoreName,
+  key: IDBValidKey
+): Promise<T | undefined> {
+  const db = await openNamedIndexedDb(dbName);
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readonly");
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => resolve(req.result as T | undefined);
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    if (activeDbName !== dbName) {
+      db.close();
+    }
+  }
 }
 
 export async function getAllFromStore<T>(storeName: StoreName): Promise<T[]> {

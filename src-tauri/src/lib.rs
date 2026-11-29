@@ -3,8 +3,9 @@ pub mod github_sync;
 
 use calendar_sync::fetch_calendar_ics_feed;
 use github_sync::{
-    check_github_remote_file, configure_github_sync, pull_from_github,
-    pull_merge_and_push_to_github, push_calendar_cache_to_github, queue_debounced_github_push,
+    check_github_remote_file, configure_github_sync, delete_github_profile_files,
+    fetch_github_json_at_path, pull_from_github, pull_merge_and_push_to_github,
+    push_calendar_cache_to_github, put_github_json_at_path, queue_debounced_github_push,
     sync_to_github_now, test_github_connection, GithubSyncState,
 };
 use std::sync::{Arc, Mutex};
@@ -419,18 +420,85 @@ fn set_planner_visible_region(
     }
 }
 
-/// Creates a local safety backup (`planner.db.bak`) in AppLocalData before installing an app update.
+/// Creates a local safety backup (`<db>.bak`) in AppLocalData before installing an app update.
+fn resolve_db_dirs(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(config_dir) = app.path().app_config_dir() {
+        dirs.push(config_dir);
+    }
+    if let Ok(local_dir) = app.path().app_local_data_dir() {
+        if !dirs.iter().any(|d| d == &local_dir) {
+            dirs.push(local_dir);
+        }
+    }
+    dirs
+}
+
 #[tauri::command]
-fn backup_planner_db(app: tauri::AppHandle) -> Result<(), String> {
-    let data_dir = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| format!("Failed to resolve app_local_data_dir: {e}"))?;
-    let db_path = data_dir.join("planner.db");
-    let bak_path = data_dir.join("planner.db.bak");
-    if db_path.exists() {
-        std::fs::copy(&db_path, &bak_path)
-            .map_err(|e| format!("Failed to backup planner.db: {e}"))?;
+fn backup_planner_db(app: tauri::AppHandle, db_name: Option<String>) -> Result<(), String> {
+    let safe_name = db_name
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && !s.contains('/') && !s.contains('\\'))
+        .unwrap_or("planner.db");
+    for dir in resolve_db_dirs(&app) {
+        let db_path = dir.join(safe_name);
+        if db_path.exists() {
+            let bak_path = dir.join(format!("{safe_name}.bak"));
+            std::fs::copy(&db_path, &bak_path)
+                .map_err(|e| format!("Failed to backup {safe_name}: {e}"))?;
+            break;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_schema_migrations() -> Vec<(u32, String)> {
+    get_migrations()
+        .into_iter()
+        .map(|m| (m.version as u32, m.sql.to_string()))
+        .collect()
+}
+
+#[tauri::command]
+fn delete_profile_database(app: tauri::AppHandle, db_name: String) -> Result<(), String> {
+    let trimmed = db_name.trim();
+    if trimmed == "planner.db"
+        || !trimmed.starts_with("planner-")
+        || !trimmed.ends_with(".db")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+    {
+        return Err("Invalid profile database filename".to_string());
+    }
+
+    for dir in resolve_db_dirs(&app) {
+        for suffix in ["", "-wal", "-shm", ".bak"] {
+            let candidate = dir.join(format!("{trimmed}{suffix}"));
+            if !candidate.exists() {
+                continue;
+            }
+            let mut last_err = None;
+            for attempt in 0..5 {
+                match std::fs::remove_file(&candidate) {
+                    Ok(()) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(e) => {
+                        last_err = Some(e);
+                        if attempt < 4 {
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                    }
+                }
+            }
+            if let Some(e) = last_err {
+                return Err(format!("Failed to delete {}: {e}", candidate.display()));
+            }
+        }
     }
     Ok(())
 }
@@ -538,13 +606,18 @@ pub fn run() {
             open_external_url,
             set_planner_visible_region,
             backup_planner_db,
+            get_schema_migrations,
+            delete_profile_database,
             configure_github_sync,
             test_github_connection,
             check_github_remote_file,
             pull_from_github,
             sync_to_github_now,
             queue_debounced_github_push,
-            push_calendar_cache_to_github
+            push_calendar_cache_to_github,
+            fetch_github_json_at_path,
+            put_github_json_at_path,
+            delete_github_profile_files
         ])
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())

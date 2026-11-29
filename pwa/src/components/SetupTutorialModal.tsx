@@ -1,6 +1,7 @@
 import React from "react";
 import { X } from "lucide-react";
 import tutorialData from "../../../shared/setupTutorial.json";
+import { parseTextWithLinks } from "../../../shared/textLinks";
 
 interface SetupTutorialModalProps {
   isOpen: boolean;
@@ -48,9 +49,25 @@ export const SetupTutorialModal: React.FC<SetupTutorialModalProps> = ({
               <h4 className="text-[11px] uppercase tracking-[0.12em] text-hobo-red font-medium">
                 {section.heading}
               </h4>
-              <ol className="list-decimal list-inside space-y-1.5 text-[11.5px] leading-relaxed text-hobo-ink">
+              <ol className="list-decimal list-inside space-y-1.5 text-[length:calc(11.5px*var(--hobo-content-scale,1))] leading-[calc(18px*var(--hobo-content-scale,1))] text-hobo-ink">
                 {section.steps.map((step, idx) => (
-                  <li key={idx}>{step}</li>
+                  <li key={idx}>
+                    {parseTextWithLinks(step).map((seg, sIdx) =>
+                      seg.type === "link" ? (
+                        <a
+                          key={sIdx}
+                          href={seg.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-hobo-red underline underline-offset-2 hover:opacity-80 transition-opacity break-all"
+                        >
+                          {seg.label}
+                        </a>
+                      ) : (
+                        <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                      )
+                    )}
+                  </li>
                 ))}
               </ol>
             </div>

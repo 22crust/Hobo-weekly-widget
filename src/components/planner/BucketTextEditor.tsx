@@ -36,7 +36,7 @@ export const BucketTextEditor: React.FC<BucketTextEditorProps> = ({
         onChange={handleChange}
         onBlur={handleBlur}
         placeholder=""
-        className="block w-full min-h-full bg-transparent border-0 outline-none resize-none py-0.5 text-[12px] leading-[17px] font-light text-hobo-ink"
+        className="block w-full min-h-full bg-transparent border-0 outline-none resize-none py-0.5 hobo-content-note font-light text-hobo-ink"
       />
     </div>
   );

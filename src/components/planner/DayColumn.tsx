@@ -206,7 +206,7 @@ export const DayColumn: React.FC<DayColumnProps> = ({
             onChange={(e) => setNewTaskTitle(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder=""
-            className="w-full bg-transparent text-[12px] leading-[16px] text-hobo-ink outline-none border-0 p-0 font-light"
+            className="w-full bg-transparent hobo-content-text text-hobo-ink outline-none border-0 p-0 font-light"
           />
         </div>
       </div>

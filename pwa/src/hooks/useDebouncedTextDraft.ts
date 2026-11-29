@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FLUSH_DRAFTS_EVENT } from "../../../shared/profiles";
 
 interface UseDebouncedTextDraftOptions {
   keyId: string | null;
@@ -49,6 +50,16 @@ export function useDebouncedTextDraft({
     if (!keyId || dirtyKeyRef.current !== keyId) return;
     await flushSaveFor(keyId, latestDraftRef.current);
   }, [flushSaveFor, keyId]);
+
+  useEffect(() => {
+    const handleFlushEvent = (e: Event) => {
+      const custom = e as CustomEvent<{ promises?: Promise<void>[] }>;
+      const p = flushPendingSave();
+      custom.detail?.promises?.push(p);
+    };
+    window.addEventListener(FLUSH_DRAFTS_EVENT, handleFlushEvent);
+    return () => window.removeEventListener(FLUSH_DRAFTS_EVENT, handleFlushEvent);
+  }, [flushPendingSave]);
 
   const resetDraft = useCallback(
     (nextVal: string) => {

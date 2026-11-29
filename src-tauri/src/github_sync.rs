@@ -55,10 +55,22 @@ impl GithubConfig {
 
     pub fn calendar_cache_path(&self) -> String {
         let p = self.normalized_path();
-        if let Some((dir, _)) = p.rsplit_once('/') {
-            format!("{}/calendar-cache.json", dir)
+        let (dir, base) = match p.rsplit_once('/') {
+            Some((d, b)) => (Some(d), b),
+            None => (None, p.as_str()),
+        };
+        let cache_name = if let Some(rest) = base.strip_prefix("planner-data-") {
+            if rest.ends_with(".json") && rest.len() > 5 {
+                format!("calendar-cache-{}", rest)
+            } else {
+                "calendar-cache.json".to_string()
+            }
         } else {
             "calendar-cache.json".to_string()
+        };
+        match dir {
+            Some(d) => format!("{}/{}", d, cache_name),
+            None => cache_name,
         }
     }
 }
@@ -1242,7 +1254,7 @@ async fn put_file_once_at_path(
     client: &reqwest::Client,
     cfg: &GithubConfig,
     path: &str,
-    message: &'static str,
+    message: &str,
     encoded_content: &str,
     sha: Option<String>,
 ) -> Result<u16, String> {
@@ -1379,6 +1391,145 @@ pub async fn push_calendar_cache_to_github(
     ))
 }
 
+#[derive(Debug, Serialize)]
+struct GithubDeleteContentsRequest {
+    message: String,
+    sha: String,
+}
+
+#[tauri::command]
+pub async fn fetch_github_json_at_path(
+    config: GithubConfig,
+    path: String,
+) -> Result<Option<String>, String> {
+    if !config.is_active() {
+        return Ok(None);
+    }
+    let clean_path = path.trim().trim_start_matches('/').to_string();
+    if clean_path.is_empty() {
+        return Ok(None);
+    }
+    let client = build_http_client()?;
+    let resp = client
+        .get(contents_url_for_path(&config, &clean_path))
+        .header(USER_AGENT, "LocalPlanner-Desktop-App")
+        .header(ACCEPT, "application/vnd.github+json")
+        .header(
+            AUTHORIZATION,
+            format!("Bearer {}", config.github_token.trim()),
+        )
+        .send()
+        .await
+        .map_err(|e| format!("Network error fetching {}: {}", clean_path, e))?;
+
+    match resp.status().as_u16() {
+        200 => {
+            let body: GithubContentsResponse = resp
+                .json()
+                .await
+                .map_err(|e| format!("Invalid GitHub response for {}: {}", clean_path, e))?;
+            let Some(encoded) = body.content else {
+                return Ok(None);
+            };
+            let cleaned: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
+            let decoded = BASE64_STANDARD
+                .decode(cleaned.as_bytes())
+                .map_err(|e| format!("Failed to decode {} from base64: {}", clean_path, e))?;
+            let text = String::from_utf8(decoded)
+                .map_err(|e| format!("Invalid UTF-8 in {}: {}", clean_path, e))?;
+            Ok(Some(text))
+        }
+        404 => Ok(None),
+        401 => Err("Invalid GitHub token (401 Unauthorized).".to_string()),
+        403 => Err("GitHub token lacks permission (403 Forbidden).".to_string()),
+        code => Err(format!("GitHub GET {} failed with HTTP {}", clean_path, code)),
+    }
+}
+
+#[tauri::command]
+pub async fn put_github_json_at_path(
+    config: GithubConfig,
+    path: String,
+    json_content: String,
+    message: String,
+) -> Result<(), String> {
+    if !config.is_active() {
+        return Ok(());
+    }
+    let clean_path = path.trim().trim_start_matches('/').to_string();
+    if clean_path.is_empty() {
+        return Err("Target file path cannot be empty.".to_string());
+    }
+    let client = build_http_client()?;
+    let encoded = BASE64_STANDARD.encode(json_content.as_bytes());
+
+    let sha = fetch_remote_sha_for_path(&client, &config, &clean_path).await?;
+    let status =
+        put_file_once_at_path(&client, &config, &clean_path, &message, &encoded, sha).await?;
+    if status == 200 || status == 201 {
+        return Ok(());
+    }
+    if status == 409 || status == 422 {
+        let retry_sha = fetch_remote_sha_for_path(&client, &config, &clean_path).await?;
+        let retry_status =
+            put_file_once_at_path(&client, &config, &clean_path, &message, &encoded, retry_sha)
+                .await?;
+        if retry_status == 200 || retry_status == 201 {
+            return Ok(());
+        }
+        return Err(format!(
+            "GitHub PUT {} conflict retry failed with HTTP {}",
+            clean_path, retry_status
+        ));
+    }
+    Err(format!("GitHub PUT {} failed with HTTP {}", clean_path, status))
+}
+
+#[tauri::command]
+pub async fn delete_github_profile_files(
+    config: GithubConfig,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    if !config.is_active() {
+        return Ok(());
+    }
+    let client = build_http_client()?;
+    for raw_path in paths {
+        let clean_path = raw_path.trim().trim_start_matches('/').to_string();
+        if clean_path.is_empty() {
+            continue;
+        }
+        let Some(sha) = fetch_remote_sha_for_path(&client, &config, &clean_path).await? else {
+            continue;
+        };
+        let req_body = GithubDeleteContentsRequest {
+            message: format!("Delete profile backup {}", clean_path),
+            sha,
+        };
+        let resp = client
+            .delete(contents_url_for_path(&config, &clean_path))
+            .header(USER_AGENT, "LocalPlanner-Desktop-App")
+            .header(ACCEPT, "application/vnd.github+json")
+            .header(
+                AUTHORIZATION,
+                format!("Bearer {}", config.github_token.trim()),
+            )
+            .json(&req_body)
+            .send()
+            .await
+            .map_err(|e| format!("Network error deleting {}: {}", clean_path, e))?;
+
+        let code = resp.status().as_u16();
+        if code != 200 && code != 204 && code != 404 {
+            return Err(format!(
+                "GitHub DELETE {} failed with HTTP {}",
+                clean_path, code
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Pulls the latest `planner-data.json` from GitHub, merges by `id` + newest (`updated_at` vs. `deleted_at`)
 /// (unless `overwrite_remote` is true, e.g., when purging all soft-deleted rows), and commits the result.
 /// Returns the merged `PlannerBackupPayload` so the caller can also upsert any newer remote rows into SQLite.
@@ -1463,8 +1614,12 @@ pub async fn configure_github_sync(
     };
 
     if target_changed {
+        state.debounce_counter.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut etag_guard) = state.last_etag.lock() {
             *etag_guard = None;
+        }
+        if let Ok(mut payload_guard) = state.latest_payload.lock() {
+            *payload_guard = PlannerBackupPayload::default();
         }
     }
 

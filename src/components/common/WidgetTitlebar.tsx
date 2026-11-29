@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { GithubSyncStatusPayload } from "../../types/planner";
 import { getGithubStatusDotClass } from "../../../shared/plannerCore";
+import { PlannerProfile } from "../../../shared/profiles";
 
 interface WidgetTitlebarProps {
   title?: string;
@@ -22,6 +23,10 @@ interface WidgetTitlebarProps {
   onToggleNotes?: () => void;
   onOpenSettings?: () => void;
   githubSyncStatus?: GithubSyncStatusPayload;
+  profiles?: PlannerProfile[];
+  activeProfileId?: string;
+  onSwitchProfile?: (profileId: string) => void;
+  leftSplitPct?: number;
 }
 
 export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
@@ -36,7 +41,42 @@ export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
   onToggleNotes,
   onOpenSettings,
   githubSyncStatus,
+  profiles = [],
+  activeProfileId,
+  onSwitchProfile,
+  leftSplitPct = 50,
 }) => {
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isProfileMenuOpen) return;
+    const handleDocClick = (e: MouseEvent) => {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsProfileMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", handleDocClick);
+    return () => window.removeEventListener("mousedown", handleDocClick);
+  }, [isProfileMenuOpen]);
+
+  const activeProfile =
+    profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+
+  const handleProfileClick = () => {
+    if (!onSwitchProfile || profiles.length < 2) return;
+    if (profiles.length === 2) {
+      const other = profiles.find((p) => p.id !== activeProfile?.id);
+      if (other) {
+        onSwitchProfile(other.id);
+      }
+      return;
+    }
+    setIsProfileMenuOpen((v) => !v);
+  };
   const handleToggleCollapse = () => {
     onToggleCollapse(!isCollapsed);
   };
@@ -87,11 +127,14 @@ export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
       {/* Center Weekly Planner Titlebar Header */}
       <div
         data-tauri-drag-region
-        className="flex-1 min-w-[620px] h-full px-2.5 flex items-center justify-between cursor-move"
+        style={{
+          gridTemplateColumns: `${leftSplitPct}% ${100 - leftSplitPct}%`,
+        }}
+        className="flex-1 min-w-[620px] h-full grid items-center cursor-move"
       >
         <div
           data-tauri-drag-region
-          className="flex items-center gap-1.5"
+          className="px-2.5 flex items-center gap-1.5 min-w-0"
         >
           {onToggleCalendar && (
             <button
@@ -114,9 +157,55 @@ export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
           </span>
         </div>
 
-        {/* Right: GitHub sync status dot (only when GitHub mode is active) + Settings gear + utility icons */}
-        <div className="flex items-center gap-2">
-          {githubSyncStatus && githubSyncStatus.status !== "disabled" && (
+        {/* Tasks Page Header Slot: Profile Switcher aligned left above date text + GitHub/Settings icons right */}
+        <div
+          data-tauri-drag-region
+          className="pl-[16px] pr-2.5 flex items-center justify-between min-w-0"
+        >
+          <div className="flex items-center min-w-0">
+            {profiles.length >= 2 && activeProfile && onSwitchProfile && (
+              <div ref={profileMenuRef} className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={handleProfileClick}
+                  className="inline-flex items-center gap-0.5 text-[10px] leading-none tracking-[0.16em] uppercase text-hobo-muted/80 hover:text-hobo-red transition-colors bg-transparent border-0 p-0 cursor-pointer"
+                >
+                  <span>{activeProfile.name}</span>
+                  {profiles.length >= 3 && (
+                    <ChevronDown className="w-2.5 h-2.5 stroke-[1.75]" />
+                  )}
+                </button>
+
+                {isProfileMenuOpen && profiles.length >= 3 && (
+                  <div className="absolute left-0 top-full mt-1.5 min-w-[130px] bg-hobo-paperSolid border border-hobo-lineDark shadow-md py-1 z-50">
+                    {profiles.map((p) => {
+                      const isCurrent = p.id === activeProfile.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            if (!isCurrent) onSwitchProfile(p.id);
+                          }}
+                          className={`w-full px-2.5 py-1 text-left text-[10px] tracking-[0.06em] uppercase transition-colors bg-transparent border-0 ${
+                            isCurrent
+                              ? "text-hobo-red font-normal"
+                              : "text-hobo-ink hover:bg-hobo-redSoft"
+                          }`}
+                        >
+                          {p.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {githubSyncStatus && githubSyncStatus.status !== "disabled" && (
             <div className="group/ghstatus relative flex items-center justify-center">
               <span
                 className={`w-2 h-2 rounded-full block ${getDotColorClass(
@@ -166,19 +255,20 @@ export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
             )}
           </button>
 
-          {onToggleNotes && (
-            <button
-              type="button"
-              onClick={onToggleNotes}
-              className="inline-flex items-center justify-center p-0.5 -translate-y-[0.5px] text-hobo-red hover:opacity-75 transition-opacity bg-transparent border-0 outline-none cursor-pointer"
-            >
-              {isNotesOpen ? (
-                <ChevronLeft className="w-3.5 h-3.5 stroke-[1.75]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 stroke-[1.75]" />
-              )}
-            </button>
-          )}
+            {onToggleNotes && (
+              <button
+                type="button"
+                onClick={onToggleNotes}
+                className="inline-flex items-center justify-center p-0.5 -translate-y-[0.5px] text-hobo-red hover:opacity-75 transition-opacity bg-transparent border-0 outline-none cursor-pointer"
+              >
+                {isNotesOpen ? (
+                  <ChevronLeft className="w-3.5 h-3.5 stroke-[1.75]" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 stroke-[1.75]" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

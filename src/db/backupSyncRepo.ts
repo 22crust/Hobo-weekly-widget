@@ -34,8 +34,41 @@ export async function upsertRemoteBackupIntoLocal(
   remoteBucketDefs: BucketDefinition[] = [],
   remoteBucketLayouts: BucketLayoutSnapshot[] = []
 ): Promise<number> {
+  if (
+    remoteTasks.length === 0 &&
+    remoteImages.length === 0 &&
+    remoteLocalEvents.length === 0 &&
+    remoteNotePages.length === 0 &&
+    remoteBucketDefs.length === 0 &&
+    remoteBucketLayouts.length === 0
+  ) {
+    return 0;
+  }
+
   const db = await getDatabase();
-  const localTasks = await getAllLocalTasks();
+  const [
+    localTasks,
+    localImages,
+    localEvents,
+    localNotePages,
+    localBucketDefs,
+    localBucketLayouts,
+  ] = await Promise.all([
+    remoteTasks.length > 0 ? getAllLocalTasks() : Promise.resolve([] as LocalTask[]),
+    remoteImages.length > 0 ? getAllWeekImages() : Promise.resolve([] as WeekImage[]),
+    remoteLocalEvents.length > 0
+      ? getAllLocalEventsForBackup()
+      : Promise.resolve([] as LocalEvent[]),
+    remoteNotePages.length > 0
+      ? getAllNotePagesForBackup()
+      : Promise.resolve([] as NotePage[]),
+    remoteBucketDefs.length > 0
+      ? getAllBucketDefinitionsForBackup()
+      : Promise.resolve([] as BucketDefinition[]),
+    remoteBucketLayouts.length > 0
+      ? getAllBucketLayouts()
+      : Promise.resolve([] as BucketLayoutSnapshot[]),
+  ]);
   const localBySyncId = new Map<string, LocalTask>();
   const localById = new Map<number, LocalTask>();
   for (const lt of localTasks) {
@@ -154,7 +187,6 @@ export async function upsertRemoteBackupIntoLocal(
     }
   }
 
-  const localImages = await getAllWeekImages();
   const localImgMap = new Map<string, WeekImage>();
   for (const li of localImages) {
     localImgMap.set(li.id, li);
@@ -245,7 +277,6 @@ export async function upsertRemoteBackupIntoLocal(
     }
   }
 
-  const localEvents = await getAllLocalEventsForBackup();
   const localEventMap = new Map<string, LocalEvent>();
   for (const ev of localEvents) {
     localEventMap.set(ev.id, ev);
@@ -344,7 +375,6 @@ export async function upsertRemoteBackupIntoLocal(
     }
   }
 
-  const localNotePages = await getAllNotePagesForBackup();
   const localNoteMap = new Map<string, NotePage>();
   for (const np of localNotePages) {
     localNoteMap.set(np.id, np);
@@ -391,7 +421,6 @@ export async function upsertRemoteBackupIntoLocal(
     }
   }
 
-  const localBucketDefs = await getAllBucketDefinitionsForBackup();
   const localBucketDefMap = new Map<string, BucketDefinition>();
   for (const bd of localBucketDefs) {
     localBucketDefMap.set(bd.id, bd);
@@ -450,7 +479,6 @@ export async function upsertRemoteBackupIntoLocal(
     }
   }
 
-  const localBucketLayouts = await getAllBucketLayouts();
   const localLayoutMap = new Map<string, BucketLayoutSnapshot>();
   for (const bl of localBucketLayouts) {
     localLayoutMap.set(bl.effective_from_week, bl);

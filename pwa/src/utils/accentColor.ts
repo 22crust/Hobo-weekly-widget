@@ -6,7 +6,7 @@ export const ACCENT_PRESETS: { name: string; hex: string }[] = [
   { name: "Matcha Green", hex: "#5C7C5E" },
   { name: "Indigo Ink", hex: "#3D5A80" },
   { name: "Plum", hex: "#7A4B6E" },
-  { name: "Ochre", hex: "#B6862C" },
+  { name: "Sumi Charcoal", hex: "#4A4845" },
 ];
 
 export function normalizeHexColor(raw: string | null | undefined): string {

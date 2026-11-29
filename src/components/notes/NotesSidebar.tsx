@@ -398,7 +398,7 @@ export const NotesSidebar: React.FC<NotesSidebarProps> = ({
                 onBlur={handleDraftBlur}
                 onEditingChange={setIsNotesEditing}
                 placeholder=""
-                className="block relative z-10 w-full bg-transparent border-0 outline-none resize-none px-3 py-2 text-[12px] leading-[17px] font-light text-hobo-ink overflow-hidden"
+                className="block relative z-10 w-full bg-transparent border-0 outline-none resize-none px-3 py-2 hobo-content-note font-light text-hobo-ink overflow-hidden"
               />
             </div>
           </div>
