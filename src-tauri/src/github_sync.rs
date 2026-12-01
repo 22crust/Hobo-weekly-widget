@@ -387,8 +387,6 @@ pub struct CalendarCacheEvent {
     #[serde(default)]
     pub title: String,
     #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
     pub location: Option<String>,
     #[serde(default)]
     pub start_time: String,
@@ -400,8 +398,6 @@ pub struct CalendarCacheEvent {
     pub is_all_day: bool,
     #[serde(default, deserialize_with = "deserialize_bool_forgiving")]
     pub is_hidden: bool,
-    #[serde(default)]
-    pub last_synced: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1329,6 +1325,52 @@ async fn fetch_remote_sha_for_path(
     }
 }
 
+fn serialize_compact_lines<T: serde::Serialize>(value: &T) -> Result<String, String> {
+    let json_val = serde_json::to_value(value)
+        .map_err(|e| format!("Failed to serialize payload: {}", e))?;
+    let Some(obj) = json_val.as_object() else {
+        return serde_json::to_string(&json_val)
+            .map_err(|e| format!("Failed to serialize payload: {}", e));
+    };
+    let mut out = String::from("{\n");
+    let len = obj.len();
+    for (idx, (key, val)) in obj.iter().enumerate() {
+        let key_json = serde_json::to_string(key)
+            .map_err(|e| format!("Failed to serialize key: {}", e))?;
+        out.push_str("  ");
+        out.push_str(&key_json);
+        out.push_str(": ");
+        if let Some(arr) = val.as_array() {
+            if arr.is_empty() {
+                out.push_str("[]");
+            } else {
+                out.push_str("[\n");
+                for (i, item) in arr.iter().enumerate() {
+                    let item_json = serde_json::to_string(item)
+                        .map_err(|e| format!("Failed to serialize item: {}", e))?;
+                    out.push_str("    ");
+                    out.push_str(&item_json);
+                    if i + 1 < arr.len() {
+                        out.push(',');
+                    }
+                    out.push('\n');
+                }
+                out.push_str("  ]");
+            }
+        } else {
+            let val_json = serde_json::to_string(val)
+                .map_err(|e| format!("Failed to serialize value: {}", e))?;
+            out.push_str(&val_json);
+        }
+        if idx + 1 < len {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    out.push('}');
+    Ok(out)
+}
+
 #[tauri::command]
 pub async fn push_calendar_cache_to_github(
     state: tauri::State<'_, Arc<GithubSyncState>>,
@@ -1346,8 +1388,7 @@ pub async fn push_calendar_cache_to_github(
 
     let client = build_http_client()?;
     let cache_path = cfg.calendar_cache_path();
-    let formatted_json = serde_json::to_string_pretty(&payload)
-        .map_err(|e| format!("Failed to serialize calendar cache payload: {}", e))?;
+    let formatted_json = serialize_compact_lines(&payload)?;
     let encoded = BASE64_STANDARD.encode(formatted_json.as_bytes());
 
     let sha = fetch_remote_sha_for_path(&client, &cfg, &cache_path).await?;
@@ -1562,8 +1603,7 @@ pub async fn pull_merge_and_push_to_github(
         }
     }
 
-    let formatted_json = serde_json::to_string_pretty(&combined_payload)
-        .map_err(|e| format!("Failed to serialize backup payload: {}", e))?;
+    let formatted_json = serialize_compact_lines(&combined_payload)?;
     let encoded = BASE64_STANDARD.encode(formatted_json.as_bytes());
 
     let status = put_file_once(&client, cfg, &encoded, remote.sha).await?;
@@ -1579,8 +1619,7 @@ pub async fn pull_merge_and_push_to_github(
         } else {
             merge_backup_payloads(local_payload, retry_remote.payload.as_ref(), false)
         };
-        let retry_json = serde_json::to_string_pretty(&retry_combined)
-            .map_err(|e| format!("Failed to serialize backup payload: {}", e))?;
+        let retry_json = serialize_compact_lines(&retry_combined)?;
         let retry_encoded = BASE64_STANDARD.encode(retry_json.as_bytes());
         let retry_status = put_file_once(&client, cfg, &retry_encoded, retry_remote.sha).await?;
         if retry_status == 200 || retry_status == 201 {

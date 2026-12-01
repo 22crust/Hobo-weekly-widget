@@ -1,5 +1,8 @@
 import { getSyncedPreferencesForBackup, applyRemotePreferences } from "../../../shared/timeFormat";
-import { extractRemoteTasks } from "../../../shared/plannerCore";
+import {
+  extractRemoteTasks,
+  stringifyBackupCompactLines,
+} from "../../../shared/plannerCore";
 import {
   deriveCalendarCachePath,
   flushPendingTextDrafts,
@@ -563,7 +566,7 @@ async function putBackupFile(
     },
     body: JSON.stringify({
       message: "Sync local planner data (mobile PWA)",
-      content: encodeUtf8Base64(JSON.stringify(payload, null, 2)),
+      content: encodeUtf8Base64(stringifyBackupCompactLines(payload)),
       ...(sha ? { sha } : {}),
     }),
   });

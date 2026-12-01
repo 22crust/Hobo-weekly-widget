@@ -317,10 +317,15 @@ export interface PlannerBackupPayload {
   local_tasks?: LocalTask[];
 }
 
+export type CalendarCacheEvent = Omit<
+  GoogleEvent,
+  "id" | "description" | "last_synced"
+>;
+
 export interface CalendarCachePayload {
   schema_version: number;
   exported_at: string;
-  events: GoogleEvent[];
+  events: CalendarCacheEvent[];
 }
 
 export interface GithubRemoteCheckResult {

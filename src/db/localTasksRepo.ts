@@ -481,6 +481,15 @@ export async function deleteLocalTask(id: number): Promise<void> {
  * and `week_images` where `deleted_at` is older than 30 days.
  * Runs on app startup.
  */
+const EXTRA_PURGE_TABLES = [
+  "local_events",
+  "note_pages",
+  "bucket_definitions",
+  "bucket_text_entries",
+  "mood_entries",
+  "date_counters",
+] as const;
+
 export async function purgeExpiredSoftDeletedRecords(daysOld = 30): Promise<number> {
   const db = await getDatabase();
   const cutoffIso = subDays(new Date(), daysOld).toISOString();
@@ -501,27 +510,22 @@ export async function purgeExpiredSoftDeletedRecords(daysOld = 30): Promise<numb
     [cutoffIso]
   );
 
-  const resEvents = await db.execute(
-    `DELETE FROM local_events
-     WHERE deleted_at IS NOT NULL
-       AND deleted_at < $1
-       AND (updated_at IS NULL OR updated_at <= deleted_at)`,
-    [cutoffIso]
-  );
-
-  const resNotes = await db.execute(
-    `DELETE FROM note_pages
-     WHERE deleted_at IS NOT NULL
-       AND deleted_at < $1
-       AND (updated_at IS NULL OR updated_at <= deleted_at)`,
-    [cutoffIso]
-  );
+  let extraPurged = 0;
+  for (const table of EXTRA_PURGE_TABLES) {
+    const res = await db.execute(
+      `DELETE FROM ${table}
+       WHERE deleted_at IS NOT NULL
+         AND deleted_at < $1
+         AND (updated_at IS NULL OR updated_at <= deleted_at)`,
+      [cutoffIso]
+    );
+    extraPurged += res.rowsAffected ?? 0;
+  }
 
   const totalPurged =
     (resTasks.rowsAffected ?? 0) +
     (resImages.rowsAffected ?? 0) +
-    (resEvents.rowsAffected ?? 0) +
-    (resNotes.rowsAffected ?? 0);
+    extraPurged;
   if (totalPurged > 0) {
     await notifyDatabaseUpdated("local_tasks:purge_expired");
   }
@@ -529,8 +533,8 @@ export async function purgeExpiredSoftDeletedRecords(daysOld = 30): Promise<numb
 }
 
 /**
- * Immediately hard-deletes ALL soft-deleted rows (`deleted_at IS NOT NULL`) from `local_tasks`
- * and `week_images` in SQLite (triggered by the "Clean Deleted Tasks" button in Settings).
+ * Immediately hard-deletes ALL soft-deleted rows (`deleted_at IS NOT NULL`) across
+ * all synced tables in SQLite (triggered by the "Clean Deleted Tasks" button in Settings).
  */
 export async function purgeAllSoftDeletedRecordsNow(): Promise<{
   purgedTasks: number;
@@ -550,17 +554,13 @@ export async function purgeAllSoftDeletedRecordsNow(): Promise<{
        AND (updated_at IS NULL OR updated_at <= deleted_at)`
   );
 
-  await db.execute(
-    `DELETE FROM local_events
-     WHERE deleted_at IS NOT NULL
-       AND (updated_at IS NULL OR updated_at <= deleted_at)`
-  );
-
-  await db.execute(
-    `DELETE FROM note_pages
-     WHERE deleted_at IS NOT NULL
-       AND (updated_at IS NULL OR updated_at <= deleted_at)`
-  );
+  for (const table of EXTRA_PURGE_TABLES) {
+    await db.execute(
+      `DELETE FROM ${table}
+       WHERE deleted_at IS NOT NULL
+         AND (updated_at IS NULL OR updated_at <= deleted_at)`
+    );
+  }
 
   const purgedTasks = resTasks.rowsAffected ?? 0;
   const purgedImages = resImages.rowsAffected ?? 0;

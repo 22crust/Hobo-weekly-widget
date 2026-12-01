@@ -881,6 +881,33 @@ export async function deleteNotePage(id: string): Promise<void> {
 // Sync Merge & Tombstone Purge
 // ==========================================
 
+async function purgePreservedMetaList(cutoffIso: string | null): Promise<number> {
+  let purged = 0;
+  for (const key of [
+    "preserved_week_images",
+    "preserved_mood_entries",
+    "preserved_date_counters",
+  ]) {
+    const raw = await getMetaValue<
+      { updated_at?: string; deleted_at?: string | null }[] | null
+    >(key);
+    if (!Array.isArray(raw) || raw.length === 0) continue;
+    const filtered = raw.filter((item) => {
+      const del = item?.deleted_at ?? null;
+      const upd = item?.updated_at ?? "";
+      const isDeleted = Boolean(del) && (!upd || upd <= (del as string));
+      if (!isDeleted) return true;
+      if (cutoffIso !== null && (del as string) >= cutoffIso) return true;
+      purged++;
+      return false;
+    });
+    if (filtered.length !== raw.length) {
+      await setMetaValue(key, filtered);
+    }
+  }
+  return purged;
+}
+
 export async function purgeExpiredSoftDeletedRecords(
   daysOld = 30
 ): Promise<number> {
@@ -905,6 +932,21 @@ export async function purgeExpiredSoftDeletedRecords(
       purged++;
     }
   }
+  for (const bd of await getAllBucketDefinitionsForBackup()) {
+    if (bd.deleted_at && bd.deleted_at < cutoffIso && bd.updated_at <= bd.deleted_at) {
+      await deleteFromStore("bucket_definitions", bd.id);
+      purged++;
+    }
+  }
+  for (const bt of await getAllFromStore<StoredBucketTextEntry>(
+    "bucket_text_entries"
+  )) {
+    if (bt.deleted_at && bt.deleted_at < cutoffIso && bt.updated_at <= bt.deleted_at) {
+      await deleteFromStore("bucket_text_entries", bt.id);
+      purged++;
+    }
+  }
+  purged += await purgePreservedMetaList(cutoffIso);
 
   if (purged > 0) notifyDatabaseUpdated("sync:purge_expired");
   return purged;
@@ -930,6 +972,19 @@ export async function purgeAllSoftDeletedRecordsNow(): Promise<{
       await deleteFromStore("note_pages", np.id);
     }
   }
+  for (const bd of await getAllBucketDefinitionsForBackup()) {
+    if (bd.deleted_at && bd.updated_at <= bd.deleted_at) {
+      await deleteFromStore("bucket_definitions", bd.id);
+    }
+  }
+  for (const bt of await getAllFromStore<StoredBucketTextEntry>(
+    "bucket_text_entries"
+  )) {
+    if (bt.deleted_at && bt.updated_at <= bt.deleted_at) {
+      await deleteFromStore("bucket_text_entries", bt.id);
+    }
+  }
+  await purgePreservedMetaList(null);
   notifyDatabaseUpdated("sync:purge_all_deleted");
   return { purgedTasks };
 }

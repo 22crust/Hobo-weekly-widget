@@ -490,7 +490,7 @@ export async function pushCalendarCacheToGithub(): Promise<void> {
       const payload: CalendarCachePayload = {
         schema_version: CURRENT_SCHEMA_VERSION,
         exported_at: new Date().toISOString(),
-        events,
+        events: events.map(({ id: _id, description: _desc, last_synced: _ls, ...rest }) => rest),
       };
       await invoke("push_calendar_cache_to_github", { payload });
     } catch (err) {

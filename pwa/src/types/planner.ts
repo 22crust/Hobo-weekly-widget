@@ -13,20 +13,20 @@ export type {
 };
 
 export interface GoogleEvent {
-  id: number;
+  id?: number;
   instance_key: string;
   uid: string;
   source_url: string;
   calendar_name: string;
   title: string;
-  description: string | null;
+  description?: string | null;
   location: string | null;
   start_time: string;
   end_time: string;
   event_date: string;
   is_all_day: boolean;
   is_hidden: boolean;
-  last_synced: string;
+  last_synced?: string;
   is_local?: boolean;
   local_event_id?: string;
   is_repeating?: boolean;

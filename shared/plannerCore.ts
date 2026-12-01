@@ -287,3 +287,35 @@ export function extractRemoteTasks<TTask>(
   if (Array.isArray(payload.local_tasks)) return payload.local_tasks;
   return [];
 }
+
+/**
+ * Formats a backup JSON object with one compact JSON object per line inside
+ * top-level arrays, keeping GitHub diffs readable while cutting indentation bytes.
+ */
+export function stringifyBackupCompactLines(payload: unknown): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return JSON.stringify(payload);
+  }
+  const entries = Object.entries(payload as Record<string, unknown>);
+  const lines: string[] = ["{"];
+  entries.forEach(([key, val], idx) => {
+    const comma = idx + 1 < entries.length ? "," : "";
+    const keyJson = JSON.stringify(key);
+    if (Array.isArray(val)) {
+      if (val.length === 0) {
+        lines.push(`  ${keyJson}: []${comma}`);
+      } else {
+        lines.push(`  ${keyJson}: [`);
+        val.forEach((item, i) => {
+          const itemComma = i + 1 < val.length ? "," : "";
+          lines.push(`    ${JSON.stringify(item)}${itemComma}`);
+        });
+        lines.push(`  ]${comma}`);
+      }
+    } else {
+      lines.push(`  ${keyJson}: ${JSON.stringify(val)}${comma}`);
+    }
+  });
+  lines.push("}");
+  return lines.join("\n");
+}
