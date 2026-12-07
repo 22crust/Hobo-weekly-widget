@@ -841,9 +841,10 @@ export const WeekBoard: React.FC<WeekBoardProps> = ({
     await onRenameBucket?.(bucketId, trimmed);
   };
 
-  const monthNameUpper = format(startObj, "MMMM").toUpperCase();
-  const monthNum = format(startObj, "M");
-  const yearStr = format(startObj, "yyyy");
+  const majorityMonthRef = addDays(startObj, 3);
+  const monthNameUpper = format(majorityMonthRef, "MMMM").toUpperCase();
+  const monthNum = format(majorityMonthRef, "M");
+  const yearStr = format(majorityMonthRef, "yyyy");
   const isoWeekNum = getISOWeek(startObj);
 
   const getOrdinalSuffix = (n: number) => {

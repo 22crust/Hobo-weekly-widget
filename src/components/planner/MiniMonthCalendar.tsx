@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  addDays,
   eachDayOfInterval,
   endOfMonth,
   endOfWeek,
@@ -31,9 +32,10 @@ export const MiniMonthCalendar: React.FC<MiniMonthCalendarProps> = ({
   weekStartDate,
   weekEndDate,
 }) => {
-  const refDate = parseISO(weekStartDate);
   const wStart = parseISO(weekStartDate);
   const wEnd = parseISO(weekEndDate);
+  // Thursday (day index 3 of Mon–Sun) always belongs to the month with >= 4 days in this week
+  const refDate = addDays(wStart, 3);
 
   const mStart = startOfMonth(refDate);
   const mEnd = endOfMonth(refDate);
@@ -84,7 +86,9 @@ export const MiniMonthCalendar: React.FC<MiniMonthCalendarProps> = ({
                     key={d.toISOString()}
                     className={`w-[13px] text-center leading-none ${
                       !inMonth
-                        ? "opacity-0 pointer-events-none"
+                        ? isCurrentWeekRow
+                          ? "text-hobo-muted font-normal"
+                          : "opacity-0 pointer-events-none"
                         : isSun
                         ? "text-hobo-red font-normal"
                         : isWeekday

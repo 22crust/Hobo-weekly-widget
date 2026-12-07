@@ -9,6 +9,8 @@ use github_sync::{
     sync_to_github_now, test_github_connection, GithubSyncState,
 };
 use std::sync::{Arc, Mutex};
+#[cfg(target_os = "macos")]
+use tauri::{menu::{Menu, Submenu}, LogicalPosition};
 use tauri::{
     menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -357,6 +359,77 @@ fn check_local_file_exists(path: String) -> bool {
 
 pub struct PlannerRegionState(pub Mutex<(bool, bool, bool)>);
 
+#[cfg(target_os = "macos")]
+pub struct MacWindowLayout {
+    pub prev_cal: bool,
+    pub prev_notes: bool,
+    pub prev_collapsed: bool,
+    pub expanded_height: f64,
+}
+
+#[cfg(target_os = "macos")]
+pub struct MacWindowLayoutState(pub Mutex<MacWindowLayout>);
+
+#[cfg(target_os = "macos")]
+fn apply_mac_window_layout(
+    app: &tauri::AppHandle,
+    win: &tauri::WebviewWindow,
+    show_calendar: bool,
+    show_notes: bool,
+    is_collapsed: bool,
+) {
+    let Some(state) = app.try_state::<MacWindowLayoutState>() else {
+        return;
+    };
+    let Ok(mut guard) = state.0.lock() else {
+        return;
+    };
+    if (guard.prev_cal, guard.prev_notes, guard.prev_collapsed)
+        == (show_calendar, show_notes, is_collapsed)
+    {
+        return;
+    }
+
+    let factor = win.scale_factor().unwrap_or(1.0);
+    let Ok(size) = win.inner_size() else { return };
+    let cur_w = size.width as f64 / factor;
+    let cur_h = size.height as f64 / factor;
+
+    let delta_w = ((show_calendar as i32 - guard.prev_cal as i32)
+        + (show_notes as i32 - guard.prev_notes as i32)) as f64
+        * 340.0;
+    let new_w = (cur_w + delta_w).max(620.0);
+
+    let delta_x = -((show_calendar as i32 - guard.prev_cal as i32) as f64 * 340.0);
+
+    let new_h = if !guard.prev_collapsed && is_collapsed {
+        guard.expanded_height = cur_h.max(500.0);
+        let _ = win.set_min_size(Some(Size::Logical(LogicalSize::new(620.0, 28.0))));
+        28.0
+    } else if guard.prev_collapsed && !is_collapsed {
+        let _ = win.set_min_size(Some(Size::Logical(LogicalSize::new(620.0, 500.0))));
+        guard.expanded_height.max(500.0)
+    } else {
+        cur_h
+    };
+
+    guard.prev_cal = show_calendar;
+    guard.prev_notes = show_notes;
+    guard.prev_collapsed = is_collapsed;
+
+    if delta_x != 0.0 {
+        if let Ok(pos) = win.outer_position() {
+            let cur_x = pos.x as f64 / factor;
+            let cur_y = pos.y as f64 / factor;
+            let _ = win.set_position(Position::Logical(LogicalPosition::new(
+                cur_x + delta_x,
+                cur_y,
+            )));
+        }
+    }
+    let _ = win.set_size(Size::Logical(LogicalSize::new(new_w, new_h)));
+}
+
 fn apply_planner_region(
     win: &tauri::WebviewWindow,
     show_calendar: bool,
@@ -416,6 +489,9 @@ fn set_planner_visible_region(
         *guard = (show_calendar, show_notes, is_collapsed);
     }
     if let Some(win) = app.get_webview_window("planner-widget") {
+        #[cfg(target_os = "macos")]
+        apply_mac_window_layout(&app, &win, show_calendar, show_notes, is_collapsed);
+        #[cfg(not(target_os = "macos"))]
         apply_planner_region(&win, show_calendar, show_notes, is_collapsed);
     }
 }
@@ -513,16 +589,24 @@ fn window_mode_prefs_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> 
 }
 
 fn load_normal_window_mode(app: &tauri::AppHandle) -> bool {
-    let Some(path) = window_mode_prefs_path(app) else {
-        return false;
-    };
-    let Ok(contents) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    serde_json::from_str::<serde_json::Value>(&contents)
-        .ok()
-        .and_then(|v| v.get("normal_window").and_then(|b| b.as_bool()))
-        .unwrap_or(false)
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        return true;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let Some(path) = window_mode_prefs_path(app) else {
+            return true;
+        };
+        let Ok(contents) = std::fs::read_to_string(path) else {
+            return true;
+        };
+        serde_json::from_str::<serde_json::Value>(&contents)
+            .ok()
+            .and_then(|v| v.get("normal_window").and_then(|b| b.as_bool()))
+            .unwrap_or(true)
+    }
 }
 
 fn save_normal_window_mode(app: &tauri::AppHandle, normal_window: bool) {
@@ -539,8 +623,15 @@ fn save_normal_window_mode(app: &tauri::AppHandle, normal_window: bool) {
 }
 
 fn apply_window_mode(window: &tauri::WebviewWindow, normal_window: bool) {
-    let _ = window.set_always_on_bottom(!normal_window);
-    let _ = window.set_skip_taskbar(!normal_window);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = window.set_always_on_bottom(!normal_window);
+        let _ = window.set_skip_taskbar(!normal_window);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, normal_window);
+    }
 }
 
 fn toggle_window(app: &tauri::AppHandle, label: &str) {
@@ -663,24 +754,106 @@ pub fn run() {
             let initial_normal_window = load_normal_window_mode(app.handle());
             app.manage(WindowModeState(Mutex::new(initial_normal_window)));
 
+            let initial_autostart = app
+                .autolaunch()
+                .is_enabled()
+                .unwrap_or(false);
+
+            let launch_on_startup = CheckMenuItemBuilder::with_id(
+                "launch_on_startup",
+                "Launch on Startup",
+            )
+            .checked(initial_autostart)
+            .build(app)?;
+
+            #[cfg(target_os = "macos")]
+            let mac_launch_on_startup = CheckMenuItemBuilder::with_id(
+                "mac_launch_on_startup",
+                "Launch on Startup",
+            )
+            .checked(initial_autostart)
+            .build(app)?;
+
+            #[cfg(target_os = "macos")]
+            {
+                app.manage(MacWindowLayoutState(Mutex::new(MacWindowLayout {
+                    prev_cal: false,
+                    prev_notes: false,
+                    prev_collapsed: false,
+                    expanded_height: 760.0,
+                })));
+
+                let app_submenu = Submenu::with_items(
+                    app,
+                    "Hobo weekly",
+                    true,
+                    &[
+                        &mac_launch_on_startup,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::hide(app, None)?,
+                        &PredefinedMenuItem::hide_others(app, None)?,
+                        &PredefinedMenuItem::show_all(app, None)?,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::quit(app, None)?,
+                    ],
+                )?;
+                let edit_submenu = Submenu::with_items(
+                    app,
+                    "Edit",
+                    true,
+                    &[
+                        &PredefinedMenuItem::undo(app, None)?,
+                        &PredefinedMenuItem::redo(app, None)?,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::cut(app, None)?,
+                        &PredefinedMenuItem::copy(app, None)?,
+                        &PredefinedMenuItem::paste(app, None)?,
+                        &PredefinedMenuItem::select_all(app, None)?,
+                    ],
+                )?;
+                let app_menu = Menu::with_items(app, &[&app_submenu, &edit_submenu])?;
+                app.set_menu(app_menu)?;
+
+                let tray_startup = launch_on_startup.clone();
+                let mac_startup = mac_launch_on_startup.clone();
+                app.on_menu_event(move |app_handle, event| {
+                    if event.id().as_ref() == "mac_launch_on_startup" {
+                        let autolaunch = app_handle.autolaunch();
+                        let next = !autolaunch.is_enabled().unwrap_or(false);
+                        if next {
+                            let _ = autolaunch.enable();
+                        } else {
+                            let _ = autolaunch.disable();
+                        }
+                        let _ = tray_startup.set_checked(next);
+                        let _ = mac_startup.set_checked(next);
+                    }
+                });
+            }
+
             if let Some(win) = app.get_webview_window("planner-widget") {
                 let _ = win.set_decorations(false);
                 let _ = win.set_shadow(false);
                 apply_window_mode(&win, initial_normal_window);
-                let _ = win.set_size(Size::Logical(LogicalSize::new(1440.0, 760.0)));
-                let _ = win.set_position(Position::Physical(PhysicalPosition::new(110, 100)));
-                apply_planner_region(&win, false, false, false);
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = win.set_min_size(Some(Size::Logical(LogicalSize::new(620.0, 500.0))));
+                    let _ = win.set_size(Size::Logical(LogicalSize::new(760.0, 760.0)));
+                    let _ = win.set_position(Position::Physical(PhysicalPosition::new(110, 100)));
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let _ = win.set_min_size(Some(Size::Logical(LogicalSize::new(1300.0, 500.0))));
+                    let _ = win.set_size(Size::Logical(LogicalSize::new(1440.0, 760.0)));
+                    let _ = win.set_position(Position::Physical(PhysicalPosition::new(110, 100)));
+                    apply_planner_region(&win, false, false, false);
+                }
                 let _ = win.show();
                 let _ = win.unminimize();
                 if initial_normal_window {
                     let _ = win.set_focus();
                 }
             }
-
-            let initial_autostart = app
-                .autolaunch()
-                .is_enabled()
-                .unwrap_or(false);
 
             let toggle_plan = MenuItemBuilder::with_id(
                 "toggle_planner",
@@ -690,13 +863,7 @@ pub fn run() {
 
             let sep_1 = PredefinedMenuItem::separator(app)?;
 
-            let launch_on_startup = CheckMenuItemBuilder::with_id(
-                "launch_on_startup",
-                "Launch on Startup",
-            )
-            .checked(initial_autostart)
-            .build(app)?;
-
+            #[cfg(target_os = "windows")]
             let normal_window_mode = CheckMenuItemBuilder::with_id(
                 "normal_window_mode",
                 "Normal Window (Show in Taskbar)",
@@ -708,6 +875,7 @@ pub fn run() {
 
             let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
 
+            #[cfg(target_os = "windows")]
             let menu = MenuBuilder::new(app)
                 .items(&[
                     &toggle_plan,
@@ -719,7 +887,21 @@ pub fn run() {
                 ])
                 .build()?;
 
+            #[cfg(not(target_os = "windows"))]
+            let menu = MenuBuilder::new(app)
+                .items(&[
+                    &toggle_plan,
+                    &sep_1,
+                    &launch_on_startup,
+                    &sep_2,
+                    &quit,
+                ])
+                .build()?;
+
             let startup_item_for_closure = launch_on_startup.clone();
+            #[cfg(target_os = "macos")]
+            let mac_startup_item_for_closure = mac_launch_on_startup.clone();
+            #[cfg(target_os = "windows")]
             let window_mode_item_for_closure = normal_window_mode.clone();
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -729,15 +911,17 @@ pub fn run() {
                     "toggle_planner" => toggle_window(app_handle, "planner-widget"),
                     "launch_on_startup" => {
                         let autolaunch = app_handle.autolaunch();
-                        let currently_enabled = autolaunch.is_enabled().unwrap_or(false);
-                        if currently_enabled {
-                            let _ = autolaunch.disable();
-                            let _ = startup_item_for_closure.set_checked(false);
-                        } else {
+                        let next = !autolaunch.is_enabled().unwrap_or(false);
+                        if next {
                             let _ = autolaunch.enable();
-                            let _ = startup_item_for_closure.set_checked(true);
+                        } else {
+                            let _ = autolaunch.disable();
                         }
+                        let _ = startup_item_for_closure.set_checked(next);
+                        #[cfg(target_os = "macos")]
+                        let _ = mac_startup_item_for_closure.set_checked(next);
                     }
+                    #[cfg(target_os = "windows")]
                     "normal_window_mode" => {
                         let next_mode = if let Some(state) =
                             app_handle.try_state::<WindowModeState>()
@@ -746,10 +930,10 @@ pub fn run() {
                                 *guard = !*guard;
                                 *guard
                             } else {
-                                false
+                                true
                             }
                         } else {
-                            false
+                            true
                         };
                         save_normal_window_mode(app_handle, next_mode);
                         let _ = window_mode_item_for_closure.set_checked(next_mode);

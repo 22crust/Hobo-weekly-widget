@@ -47,6 +47,10 @@ import { WeekBoard } from "./WeekBoard";
 const CALENDAR_SIDEBAR_LOGICAL_WIDTH = 340;
 const NOTES_SIDEBAR_LOGICAL_WIDTH = 340;
 
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
 /**
  * Renders a razor-sharp 1-physical-pixel window outline across all 4 visible sides
  * of the active `SetWindowRgn` region so borders never thicken or clip at any window size or DPI.
@@ -486,12 +490,17 @@ export const PlannerWidget: React.FC = () => {
       });
   };
 
+  const leftEdgeInset =
+    !IS_MAC && !isCalendarOpen ? CALENDAR_SIDEBAR_LOGICAL_WIDTH : 0;
+  const rightEdgeInset =
+    !IS_MAC && !isNotesOpen ? NOTES_SIDEBAR_LOGICAL_WIDTH : 0;
+
   return (
     <div className="relative h-screen w-screen flex flex-col bg-hobo-paper text-hobo-ink overflow-hidden box-border">
       {/* Crisp 1-physical-pixel window outline across all 4 sides of the active clipped region */}
       <CrispWindowBorder
-        leftOffsetPx={isCalendarOpen ? 0 : CALENDAR_SIDEBAR_LOGICAL_WIDTH}
-        rightOffsetPx={isNotesOpen ? 0 : NOTES_SIDEBAR_LOGICAL_WIDTH}
+        leftOffsetPx={leftEdgeInset}
+        rightOffsetPx={rightEdgeInset}
       />
 
       {/* Custom Edge Resize Grips on the Visible Left, Right, and Bottom Edges */}
@@ -502,7 +511,7 @@ export const PlannerWidget: React.FC = () => {
               if (e.button === 0) startEdgeResize("West");
             }}
             style={{
-              left: isCalendarOpen ? "0px" : `${CALENDAR_SIDEBAR_LOGICAL_WIDTH}px`,
+              left: `${leftEdgeInset}px`,
             }}
             className="absolute top-0 bottom-0 w-[5px] z-50 cursor-ew-resize"
           />
@@ -511,7 +520,7 @@ export const PlannerWidget: React.FC = () => {
               if (e.button === 0) startEdgeResize("East");
             }}
             style={{
-              right: isNotesOpen ? "0px" : `${NOTES_SIDEBAR_LOGICAL_WIDTH}px`,
+              right: `${rightEdgeInset}px`,
             }}
             className="absolute top-0 bottom-0 w-[5px] z-50 cursor-ew-resize"
           />
@@ -520,8 +529,8 @@ export const PlannerWidget: React.FC = () => {
               if (e.button === 0) startEdgeResize("South");
             }}
             style={{
-              left: isCalendarOpen ? "0px" : `${CALENDAR_SIDEBAR_LOGICAL_WIDTH}px`,
-              right: isNotesOpen ? "0px" : `${NOTES_SIDEBAR_LOGICAL_WIDTH}px`,
+              left: `${leftEdgeInset}px`,
+              right: `${rightEdgeInset}px`,
             }}
             className="absolute bottom-0 h-[5px] z-50 cursor-ns-resize"
           />
@@ -548,19 +557,21 @@ export const PlannerWidget: React.FC = () => {
 
       {!isCollapsed && (
         <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-          {/* Fixed 340px Left Calendar Slot (clipped away by SetWindowRgn when closed) */}
-          <div className="w-[340px] shrink-0 h-full overflow-hidden">
-            {isCalendarOpen && (
-              <CalendarSidebar
-                onHoverChange={(cursor) => {
-                  calendarHoverRef.current = cursor;
-                }}
-                onJumpToDate={(dateStr) => {
-                  setCurrentWeekDate(parseISO(dateStr));
-                }}
-              />
-            )}
-          </div>
+          {/* Fixed 340px Left Calendar Slot (clipped by SetWindowRgn on Windows; omitted when closed on macOS) */}
+          {(!IS_MAC || isCalendarOpen) && (
+            <div className="w-[340px] shrink-0 h-full overflow-hidden">
+              {isCalendarOpen && (
+                <CalendarSidebar
+                  onHoverChange={(cursor) => {
+                    calendarHoverRef.current = cursor;
+                  }}
+                  onJumpToDate={(dateStr) => {
+                    setCurrentWeekDate(parseISO(dateStr));
+                  }}
+                />
+              )}
+            </div>
+          )}
 
           <div className="flex-1 min-w-[620px] h-full flex flex-col overflow-hidden">
             <WeekBoard
@@ -665,16 +676,18 @@ export const PlannerWidget: React.FC = () => {
           />
           </div>
 
-          {/* Fixed 340px Right Notes Slot (clipped away by SetWindowRgn when closed) */}
-          <div className="w-[340px] shrink-0 h-full overflow-hidden">
-            {isNotesOpen && (
-              <NotesSidebar
-                onHoverChange={(cursor) => {
-                  notesHoverRef.current = cursor;
-                }}
-              />
-            )}
-          </div>
+          {/* Fixed 340px Right Notes Slot (clipped by SetWindowRgn on Windows; omitted when closed on macOS) */}
+          {(!IS_MAC || isNotesOpen) && (
+            <div className="w-[340px] shrink-0 h-full overflow-hidden">
+              {isNotesOpen && (
+                <NotesSidebar
+                  onHoverChange={(cursor) => {
+                    notesHoverRef.current = cursor;
+                  }}
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 

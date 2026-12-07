@@ -11,6 +11,10 @@ import { GithubSyncStatusPayload } from "../../types/planner";
 import { getGithubStatusDotClass } from "../../../shared/plannerCore";
 import { PlannerProfile } from "../../../shared/profiles";
 
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
 interface WidgetTitlebarProps {
   title?: string;
   isSyncing?: boolean;
@@ -109,20 +113,22 @@ export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
       data-tauri-drag-region
       className="h-6 flex items-center bg-transparent text-hobo-muted select-none shrink-0"
     >
-      {/* Fixed 340px Left Calendar Titlebar Slot (clipped by SetWindowRgn when closed) */}
-      <div
-        data-tauri-drag-region
-        className="w-[340px] shrink-0 h-full px-3.5 flex items-center cursor-move"
-      >
-        {isCalendarOpen && (
-          <span
-            data-tauri-drag-region
-            className="text-[10px] leading-none tracking-[0.16em] uppercase text-hobo-muted/80"
-          >
-            CALENDAR
-          </span>
-        )}
-      </div>
+      {/* Fixed 340px Left Calendar Titlebar Slot (clipped by SetWindowRgn on Windows; omitted when closed on macOS) */}
+      {(!IS_MAC || isCalendarOpen) && (
+        <div
+          data-tauri-drag-region
+          className="w-[340px] shrink-0 h-full px-3.5 flex items-center cursor-move"
+        >
+          {isCalendarOpen && (
+            <span
+              data-tauri-drag-region
+              className="text-[10px] leading-none tracking-[0.16em] uppercase text-hobo-muted/80"
+            >
+              CALENDAR
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Center Weekly Planner Titlebar Header */}
       <div
@@ -272,11 +278,13 @@ export const WidgetTitlebar: React.FC<WidgetTitlebarProps> = ({
         </div>
       </div>
 
-      {/* Fixed 340px Right Notes Titlebar Slot (clipped by SetWindowRgn when closed) */}
-      <div
-        data-tauri-drag-region
-        className="w-[340px] shrink-0 h-full px-3.5 flex items-center cursor-move"
-      />
+      {/* Fixed 340px Right Notes Titlebar Slot (clipped by SetWindowRgn on Windows; omitted when closed on macOS) */}
+      {(!IS_MAC || isNotesOpen) && (
+        <div
+          data-tauri-drag-region
+          className="w-[340px] shrink-0 h-full px-3.5 flex items-center cursor-move"
+        />
+      )}
     </div>
   );
 };
