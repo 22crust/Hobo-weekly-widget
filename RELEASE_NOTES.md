@@ -1,3 +1,5 @@
+Happy holidays!
+
 Updates
-- Packaged a mac version
-- Made "show on taskbar/over other windows" default. Stay on desktop behind all windows is still togglable.
+- fixed scroll jumping bug in notes sidebar
+- small visual optimisations
