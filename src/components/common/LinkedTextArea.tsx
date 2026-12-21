@@ -86,7 +86,7 @@ export const LinkedTextArea: React.FC<LinkedTextAreaProps> = ({
     onEditingChange?.(isEditing);
     if (isEditing && textareaRef.current) {
       const ta = textareaRef.current;
-      ta.focus();
+      ta.focus({ preventScroll: true });
       const pos = pendingCursorPosRef.current;
       pendingCursorPosRef.current = null;
       if (pos !== null) {

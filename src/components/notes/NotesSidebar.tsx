@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, FilePlus2, Trash2 } from "lucide-react";
 import { useDatabaseSubscription } from "../../hooks/useDatabaseSubscription";
@@ -67,6 +67,8 @@ export const NotesSidebar: React.FC<NotesSidebarProps> = ({
 
   const currentPage = pages[currentPageIdx] ?? null;
   const currentPageId = currentPage?.id ?? null;
+  const scrollTopRef = useRef(0);
+  const lastPageIdForScrollRef = useRef<string | null>(null);
 
   const savePageContent = useCallback(async (pageId: string, text: string) => {
     await updateNotePageContent(pageId, text);
@@ -158,11 +160,17 @@ export const NotesSidebar: React.FC<NotesSidebarProps> = ({
   }, []);
 
   // Auto-expand textarea height only when content exceeds the bottom threshold
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ta = textareaRef.current;
     const scrollEl = scrollContainerRef.current;
     if (!scrollEl) return;
 
+    if (lastPageIdForScrollRef.current !== currentPageId) {
+      lastPageIdForScrollRef.current = currentPageId;
+      scrollTopRef.current = 0;
+    }
+
+    const prevScrollTop = scrollTopRef.current;
     const containerH = scrollEl.clientHeight;
     if (ta) {
       ta.style.height = "0px";
@@ -174,6 +182,7 @@ export const NotesSidebar: React.FC<NotesSidebarProps> = ({
       const contentH = canvasRef.current?.scrollHeight ?? scrollEl.scrollHeight;
       setIsScrollable(contentH > containerH);
     }
+    scrollEl.scrollTop = prevScrollTop;
   }, [draftContent, currentPageId, gridSizePx, isNotesEditing]);
 
   // Close right-click context menu on outside click
@@ -372,6 +381,12 @@ export const NotesSidebar: React.FC<NotesSidebarProps> = ({
           {/* Scrollable Canvas (only scrolls once content exceeds bottom threshold; stickers scroll with notes) */}
           <div
             ref={scrollContainerRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.scrollHeight > el.clientHeight) {
+                scrollTopRef.current = el.scrollTop;
+              }
+            }}
             className={`relative z-10 flex-1 min-h-0 overflow-x-hidden ${
               isScrollable ? "overflow-y-auto" : "overflow-y-hidden"
             }`}

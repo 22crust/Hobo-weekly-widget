@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --hobo-grid-size: 16px;
+  --hobo-grid-size: 19px;
   --hobo-accent-rgb: 201 74 56;
   --hobo-accent-hex: #C94A38;
   --hobo-content-scale: 1;
@@ -29,7 +29,7 @@ body,
   background-image:
     linear-gradient(to right, rgba(185, 179, 166, 0.32) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(185, 179, 166, 0.32) 1px, transparent 1px);
-  background-size: var(--hobo-grid-size, 16px) var(--hobo-grid-size, 16px);
+  background-size: var(--hobo-grid-size, 19px) var(--hobo-grid-size, 19px);
   background-position: 0 0;
 }
 

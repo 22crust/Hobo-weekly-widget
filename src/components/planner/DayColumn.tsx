@@ -152,10 +152,6 @@ export const DayColumn: React.FC<DayColumnProps> = ({
 
       {/* Right Unified Schedule + Local Tasks Zone */}
       <div className="relative flex-1 min-w-0 flex flex-col justify-start px-2 py-1 overflow-y-auto pointer-events-none">
-        {/* Stylistic dots dividing the top line into equal thirds from the day separation line */}
-        <span className="absolute -top-[1.5px] left-1/3 w-[2px] h-[2px] rounded-full bg-hobo-ink/60 pointer-events-none" />
-        <span className="absolute -top-[1.5px] left-2/3 w-[2px] h-[2px] rounded-full bg-hobo-ink/60 pointer-events-none" />
-
         {/* Floating red down arrow on the right-hand side when any Google Calendar event is hidden (takes 0 rows of task space) */}
         {hiddenCount > 0 && (
           <button
